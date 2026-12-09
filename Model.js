@@ -90,6 +90,15 @@ function clusterShort(cpu) {
   return "CPU " + (cpu.cpus || []).join(",")
 }
 
+function clusterClockLine(snapshot) {
+  return (snapshot?.cpus || []).map(function(c) {
+    var v = typeof c.current_mhz === "number" && isFinite(c.current_mhz)
+      ? (c.current_mhz >= 1000 ? (c.current_mhz / 1000).toFixed(2) + "G" : Math.round(c.current_mhz) + "M")
+      : "—"
+    return clusterShort(c) + " " + v
+  }).join(" · ")
+}
+
 function clusterTitle(cpu) {
   if (!cpu) return "CPU"
   var ids = (cpu.cpus || []).join(", ")

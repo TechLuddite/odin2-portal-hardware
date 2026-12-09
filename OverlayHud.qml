@@ -31,7 +31,8 @@ PanelWindow {
   WlrLayershell.namespace: "odin2-portal-hud"
   WlrLayershell.layer: WlrLayer.Overlay
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-  exclusionMode: ExclusionMode.Ignore
+  exclusionMode: ExclusionMode.Normal
+  exclusiveZone: 0
   // Empty input mask keeps the HUD strictly click-through over games and apps.
   mask: Region {}
 
@@ -44,7 +45,7 @@ PanelWindow {
   margins {
     left: 10
     right: 10
-    top: 38
+    top: 10
     bottom: 10
   }
 
@@ -126,7 +127,7 @@ PanelWindow {
   Ui.BorderSurface {
     id: fullCard
     visible: root.isFull
-    implicitWidth: Theme.Style.space(310)
+    implicitWidth: Theme.Style.space(340)
     implicitHeight: fullCol.implicitHeight + Theme.Style.space(18)
     radius: Theme.Style.cornerRadius
     color: root.bg
@@ -181,9 +182,7 @@ PanelWindow {
             font.bold: true
           }
           Text {
-            text: (root.snap?.cpus || []).map(function(c) {
-              return Model.clusterShort(c) + " " + Model.ghz(c.current_mhz)
-            }).join(" · ")
+            text: Model.clusterClockLine(root.snap)
             textFormat: Text.PlainText
             elide: Text.ElideRight
             Layout.fillWidth: true
