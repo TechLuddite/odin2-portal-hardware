@@ -50,3 +50,88 @@ function liveClocks(snapshot) {
   for (var storage of snapshot?.storage || []) lines.push("UFS: " + governor(storage.governor) + " · " + mhz(storage.current_mhz))
   return lines.join("\n")
 }
+
+function batteryPower(battery) {
+  if (!battery) return null
+  if (typeof battery.calculated_power_w === "number" && isFinite(battery.calculated_power_w))
+    return battery.calculated_power_w
+  if (typeof battery.power_w === "number" && isFinite(battery.power_w))
+    return battery.power_w
+  return null
+}
+
+function gib(mibValue, digits) {
+  if (typeof mibValue !== "number" || !isFinite(mibValue)) return "—"
+  return (mibValue / 1024).toFixed(digits === undefined ? 1 : digits) + " GiB"
+}
+
+function mib(mibValue) {
+  if (typeof mibValue !== "number" || !isFinite(mibValue)) return "—"
+  return Math.round(mibValue) + " MiB"
+}
+
+function ghz(mhzValue) {
+  if (typeof mhzValue !== "number" || !isFinite(mhzValue)) return "—"
+  return mhzValue >= 1000 ? (mhzValue / 1000).toFixed(2) + " GHz" : Math.round(mhzValue) + " MHz"
+}
+
+function rate(bytesPerSec) {
+  if (typeof bytesPerSec !== "number" || !isFinite(bytesPerSec) || bytesPerSec < 0) return "—"
+  if (bytesPerSec >= 1024 * 1024) return (bytesPerSec / (1024 * 1024)).toFixed(1) + " MB/s"
+  if (bytesPerSec >= 1024) return Math.round(bytesPerSec / 1024) + " KB/s"
+  return Math.round(bytesPerSec) + " B/s"
+}
+
+function clusterShort(cpu) {
+  if (!cpu) return "CPU"
+  if (cpu.id === "policy0") return "A510"
+  if (cpu.id === "policy3") return "Big"
+  if (cpu.id === "policy7") return "Prime"
+  return "CPU " + (cpu.cpus || []).join(",")
+}
+
+function clusterTitle(cpu) {
+  if (!cpu) return "CPU"
+  var ids = (cpu.cpus || []).join(", ")
+  if (cpu.id === "policy0") return "EFFICIENCY · CPUS " + ids
+  if (cpu.id === "policy3") return "PERFORMANCE · CPUS " + ids
+  if (cpu.id === "policy7") return "PRIME · CPU " + ids
+  return "CPUS " + ids
+}
+
+function sortedSensors(snapshot) {
+  var list = (snapshot?.thermals?.sensors || []).slice()
+  list.sort(function(a, b) {
+    var av = typeof a.temperature_c === "number" ? a.temperature_c : -999
+    var bv = typeof b.temperature_c === "number" ? b.temperature_c : -999
+    return bv - av
+  })
+  return list
+}
+
+function thermalLevel(tempC) {
+  if (typeof tempC !== "number" || !isFinite(tempC)) return "none"
+  if (tempC >= 85) return "hot"
+  if (tempC >= 70) return "warm"
+  return "cool"
+}
+
+function shortModelName(name) {
+  if (!name) return ""
+  var text = String(name)
+  var slash = text.lastIndexOf("/")
+  if (slash >= 0) text = text.slice(slash + 1)
+  return text.length > 26 ? text.slice(0, 25) + "…" : text
+}
+
+function inferenceSummary(snapshot) {
+  var inf = snapshot?.inference
+  if (!inf) return {active: false, label: "Standby", detail: "Router idle"}
+  if (inf.loading && inf.loading.length > 0)
+    return {active: true, label: "Loading", detail: shortModelName(inf.loading[0])}
+  if (inf.loaded && inf.loaded.length > 0)
+    return {active: true, label: shortModelName(inf.loaded[0]), detail: inf.loaded.length > 1 ? "+" + (inf.loaded.length - 1) + " more" : (inf.source || "Active")}
+  if (inf.router_up)
+    return {active: false, label: "Router ready", detail: (inf.router_count || 0) + " presets"}
+  return {active: false, label: "Idle", detail: "No server"}
+}

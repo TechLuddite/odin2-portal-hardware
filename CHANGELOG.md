@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.0: quick controls, telemetry expansion, full window and HUD overlay
+
+- Fix battery wattage accuracy on qcom-battmgr-bat by exposing
+  `calculated_power_w` (`|I * V|`) alongside raw `power_w`, and sync the manual
+  fan slider with the helper's reported `fan_percent`.
+- Expand read-only telemetry with `/proc/stat` CPU cluster utilization,
+  RAM/zram/CMA memory metrics, Hexagon v73 CDSP NPU status and thermals, active
+  network throughput, and optional loopback `odin-llama-router`/LM Studio loaded
+  model detection.
+- Redesign the bar popover around quick-access Power, Fan, and Ring controls on
+  the Overview page above a 2x3 live vitals tile grid with Canvas sparklines,
+  per-cluster clock bars, and hottest-first thermal sensors.
+- Add a click-through Wayland layer-shell HUD overlay (`OverlayHud.qml`) with
+  Compact and Full modes and configurable screen corner, controllable from the
+  bar widget, header, full window, or `omarchy-shell odin2-portal-hardware overlay`.
+- Add a full-window telemetry cockpit (`DashboardWindow.qml`) with 60-sample
+  rolling charts, silicon clock bars, memory/NPU/network cards, and live HUD
+  configuration via `omarchy-shell odin2-portal-hardware window`.
+
 ## 0.4.2: startup loop fix
 
 - Fix a startup loop when the kernel owns the fan: the service also required

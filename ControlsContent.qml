@@ -13,6 +13,7 @@ ColumnLayout {
   readonly property var presetColumns: Model.presetColumns(service?.snapshot?.power_presets, service?.snapshot?.storage)
   property string side: "both"
   property int fanPercent: 40
+  property bool fanDragging: false
   property int brightness: 50
   property string colorName: "blue"
   property var colors: ({red: [255,0,0], green: [0,255,0], blue: [0,0,255], purple: [180,0,255], white: [255,255,255]})
@@ -21,6 +22,12 @@ ColumnLayout {
     ? (root.savedLights.left?.mode === root.savedLights.right?.mode ? (root.savedLights.left?.mode || "manual") : "mixed")
     : (root.savedLights[root.side]?.mode || "manual")
   property string lastSelection: ""
+  function syncFan() {
+    if (root.fanDragging) return
+    var reported = root.state?.fan_percent
+    if (typeof reported === "number" && isFinite(reported) && reported >= 30 && reported <= 100)
+      root.fanPercent = Math.round(reported)
+  }
   function selection() {
     var saved = root.savedLights[root.side === "both" ? "left" : root.side]
     var key = root.side + JSON.stringify(saved)
@@ -35,7 +42,8 @@ ColumnLayout {
   }
   onSavedLightsChanged: root.selection()
   onSideChanged: root.selection()
-  Component.onCompleted: root.selection()
+  onStateChanged: root.syncFan()
+  Component.onCompleted: { root.selection(); root.syncFan() }
   readonly property var state: service?.controls ?? ({available: false})
   readonly property bool ready: state.available === true && !state.occupied && !state.recovering && !service?.controlling
   readonly property bool kernelFan: state.fan_owner === "kernel"
@@ -206,8 +214,8 @@ ColumnLayout {
       enabled: root.ready && !root.kernelFan
       minimum: 30; maximum: 100; integer: true; step: 5
       value: root.fanPercent
-      onMoved: function(value) { root.fanPercent = Math.round(value) }
-      onReleased: function(value) { root.send({op: "fan", mode: "manual", percent: Math.round(value)}) }
+      onMoved: function(value) { root.fanDragging = true; root.fanPercent = Math.round(value) }
+      onReleased: function(value) { root.fanDragging = false; root.fanPercent = Math.round(value); root.send({op: "fan", mode: "manual", percent: Math.round(value)}) }
     }
     StatRow { Layout.fillWidth: true; label: "Actual duty"; value: (root.service?.snapshot?.fan?.duty_percent ?? "—") + "%"; foreground: root.foreground }
     StatRow { Layout.fillWidth: true; label: "Speed"; value: (root.service?.snapshot?.fan?.rpm ?? "—") + " RPM"; foreground: root.foreground }

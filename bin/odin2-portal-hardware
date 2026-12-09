@@ -60,4 +60,34 @@ else:
         result["controls_available"] = result["controls"].get("available", False)
         result["access"] = "session-controls" if result["controls_available"] else "read-only"
         result["lighting"] = lighting.describe(result["controls"], lighting.location(), lighting.theme_color())
+        inference = {"router_up": False, "router_count": 0, "loaded": [], "loading": [], "source": None}
+        try:
+            import urllib.request
+            for source, url, mode in (
+                ("llama-router", "http://127.0.0.1:8088/models", "router"),
+                ("lmstudio", "http://127.0.0.1:1234/api/v0/models", "lms"),
+            ):
+                try:
+                    with urllib.request.urlopen(url, timeout=0.12) as resp:
+                        raw = resp.read(16384)
+                    payload = json.loads(raw.decode("utf-8", "replace"))
+                    items = payload.get("data", []) if isinstance(payload, dict) else []
+                    if mode == "router":
+                        inference["router_up"] = True
+                        inference["router_count"] = len(items)
+                        loaded = [m.get("id") for m in items if isinstance(m, dict) and m.get("status", {}).get("value") == "loaded" and m.get("id")]
+                        loading = [m.get("id") for m in items if isinstance(m, dict) and m.get("status", {}).get("value") == "loading" and m.get("id")]
+                    else:
+                        loaded = [m.get("id") for m in items if isinstance(m, dict) and m.get("state") == "loaded" and m.get("id")]
+                        loading = []
+                    if loaded or loading:
+                        inference["loaded"].extend(loaded)
+                        inference["loading"].extend(loading)
+                        if inference["source"] is None:
+                            inference["source"] = source
+                except (OSError, ValueError, TypeError):
+                    continue
+        except ImportError:
+            pass
+        result["inference"] = inference
 print(json.dumps(result, allow_nan=False, separators=(",", ":")))
