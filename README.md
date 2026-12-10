@@ -26,9 +26,12 @@ Captured on an AYN Odin 2 Portal running mainline Linux 7.4-rc1 (2026-11-07).
 
 ## Development status
 
-Version 0.4.2 is a development build with monitoring and **Power, Fan
-and Lights** controls. It is published for review and testing and is not
-listed in the Omarchy plugin marketplace. Power presets use advertised Linux CPU/GPU clock steps;
+Version 0.5.0 is a development build with quick-access monitoring and **Power,
+Fan and Lights** controls, a click-through Wayland layer-shell HUD overlay
+(`omarchy-shell odin2-portal-hardware overlay <off|compact|full>`), and a
+responsive full-window telemetry cockpit (`omarchy-shell odin2-portal-hardware window <open|close|toggle>`).
+It is published for review and testing and is not listed in the Omarchy plugin
+marketplace. Power presets use advertised Linux CPU/GPU clock steps;
 they are not claimed to reproduce Android's original performance modes. Fan
 control offers Auto, Manual (30–100% duty) and Maximum where the plugin owns
 the fan. Under mainline Linux a kernel thermal zone drives the fan and the

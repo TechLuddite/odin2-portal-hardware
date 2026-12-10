@@ -43,11 +43,15 @@ Ui.BarWidget {
     tooltipText: root.service?.lastError || (!root.service?.supported
       ? "Odin2 Portal Hardware — waiting for Portal readings"
       : "Portal · " + Model.format(Model.temperature(root.service.snapshot), "°C", 1)
-        + " · " + Model.format(root.service.snapshot?.fan?.rpm, " RPM"))
+        + " · " + Model.format(root.service.snapshot?.fan?.rpm, " RPM")
+        + " · " + Model.format(Model.batteryPower(root.service.snapshot?.battery), " W", 1)
+        + (root.service.overlayMode !== "off" ? " · HUD " + root.service.overlayMode : ""))
     foreground: root.service?.lastError ? Theme.Color.urgent
-      : (root.bar ? root.bar.barForeground : Theme.Color.foreground)
+      : (root.service?.overlayMode && root.service.overlayMode !== "off" ? Theme.Color.accent
+        : (root.bar ? root.bar.barForeground : Theme.Color.foreground))
     onPressed: function(button) {
       if (button === Qt.RightButton && root.service) root.service.refresh()
+      else if (button === Qt.MiddleButton && root.service) root.service.cycleOverlay()
       else if (button === Qt.LeftButton) root.togglePanel()
     }
   }

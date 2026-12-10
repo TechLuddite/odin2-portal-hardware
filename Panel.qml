@@ -53,7 +53,7 @@ Ui.Panel {
     bar: root.bar
     open: root.opened
     focusTarget: monitor
-    contentWidth: popup.fittedContentWidth(Theme.Style.space(480))
+    contentWidth: popup.fittedContentWidth(Theme.Style.space(520))
     contentHeight: popup.fittedContentHeight(monitor.implicitHeight)
     Flickable {
       id: viewport

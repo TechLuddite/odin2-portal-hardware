@@ -279,6 +279,12 @@ ShellRoot {
           root.check(widget.panel.inspect().scene.nodes.some(function(node) { return node.name === "fanSlider" }), "fan slider in live scene")
           root.check(!widget.panel.inspect().scene.nodes.some(function(node) { return node.name === "ringColors" }), "hidden section excluded")
           root.check(widget.panel.navigate({op: "close"}).ok, "bridge closes its own popup")
+          service.setWindowOpen(true)
+          root.stage++
+        } else if (root.stage === 15) {
+          root.check(service.windowOpen === true, "full window cockpit opens")
+          service.setWindowOpen(false)
+          root.check(service.windowOpen === false, "full window cockpit closes")
           root.stage++
         } else {
           console.log("PORTAL HARDWARE QML PASS")

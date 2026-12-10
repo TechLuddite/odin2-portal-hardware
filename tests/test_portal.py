@@ -111,9 +111,67 @@ class PortalTests(unittest.TestCase):
     def test_battery_units_and_current_sign(self):
         battery = self.adapter.battery()
         self.assertEqual(battery["power_w"], 8.25)
+        self.assertEqual(battery["calculated_power_w"], 8.25)
         self.assertEqual(battery["voltage_v"], 3.75)
         self.assertEqual(battery["current_a"], -2.2)
         self.assertEqual(battery["temperature_c"], 36)
+
+    def test_calculated_power_w_stays_accurate_when_power_now_is_inflated(self):
+        self.set("class/power_supply/battery/power_now", "53460000")
+        self.set("class/power_supply/battery/voltage_now", "4020000")
+        self.set("class/power_supply/battery/current_now", "-1950000")
+        battery = self.adapter.battery()
+        self.assertEqual(battery["power_w"], 53.46)
+        self.assertEqual(battery["calculated_power_w"], 7.84)
+
+    def test_memory_zram_cpu_ticks_npu_and_network_telemetry(self):
+        proc = Path(self.tmp.name) / "proc"
+        dev = Path(self.tmp.name) / "dev"
+        proc.mkdir(parents=True, exist_ok=True)
+        (dev / "dma_heap").mkdir(parents=True, exist_ok=True)
+        (dev / "fastrpc-cdsp").write_text("")
+        (dev / "dma_heap/system").write_text("")
+        (proc / "meminfo").write_text(
+            "MemTotal:       16384000 kB\n"
+            "MemAvailable:   10240000 kB\n"
+            "SwapTotal:       8388608 kB\n"
+            "SwapFree:        8192000 kB\n"
+            "CmaTotal:         131072 kB\n"
+            "CmaFree:           65536 kB\n"
+        )
+        (proc / "stat").write_text(
+            "cpu  100 10 50 800 40 0 0 0 0 0\n"
+            "cpu0 50 5 25 400 20 0 0 0 0 0\n"
+            "cpu7 50 5 25 400 20 0 0 0 0 0\n"
+            "intr 12345\n"
+        )
+        self.set("block/zram0/disksize", str(8 * 1024 * 1024 * 1024))
+        self.set("block/zram0/mm_stat", "104857600 26214400 31457280 0 0 0 0")
+        self.set("class/remoteproc/remoteproc1/name", "cdsp")
+        self.set("class/remoteproc/remoteproc1/state", "running")
+        self.set("class/thermal/thermal_zone32/type", "cdsp0-thermal")
+        self.set("class/thermal/thermal_zone32/temp", "41200")
+        self.set("class/net/lo/operstate", "unknown")
+        self.set("class/net/tailscale0/operstate", "up")
+        self.set("class/net/wlp1s0/operstate", "up")
+        self.set("class/net/wlp1s0/statistics/rx_bytes", "1048576")
+        self.set("class/net/wlp1s0/statistics/tx_bytes", "524288")
+        snap = Portal(self.root, proc_root=proc, dev_root=dev).snapshot()
+        self.assertEqual(snap["thermals"]["npu_c"], 41.2)
+        self.assertEqual(snap["npu"], {
+            "present": True, "cdsp_state": "running",
+            "fastrpc_ready": True, "dma_heap_ready": True, "temp_c": 41.2,
+        })
+        self.assertEqual(snap["memory"]["ram_total_mib"], 16000.0)
+        self.assertEqual(snap["memory"]["ram_used_mib"], 6000.0)
+        self.assertEqual(snap["memory"]["zram_ratio"], 4.0)
+        self.assertEqual(snap["memory"]["cma_total_mib"], 128.0)
+        self.assertEqual(snap["cpu_ticks"]["total"], [1000, 840])
+        self.assertEqual(snap["cpu_ticks"]["cores"]["7"], [500, 420])
+        self.assertEqual(snap["network"], {
+            "present": True, "interface": "wlp1s0", "state": "up",
+            "rx_bytes": 1048576, "tx_bytes": 524288,
+        })
 
     def test_exposed_charge_limit_is_not_claimed_verified(self):
         self.assertTrue(self.adapter.battery()["charge_limits_exposed"])

@@ -34,9 +34,124 @@ Item {
   readonly property bool busy: reader.running
   readonly property bool supported: snapshot?.supported === true
   readonly property bool stale: lastError !== ""
+  property string overlayMode: "off"
+  property string overlayCorner: "top-left"
+  property bool windowOpen: false
+  property var metrics: ({cpuPct: null, clusterPct: {}, rxBps: null, txBps: null})
+  property var history: ({cpuC: [], gpuC: [], npuC: [], cpuPct: [], fanRpm: [], fanPct: [], batW: [], gpuMhz: [], ramPct: [], rxKbs: [], txKbs: []})
+  property var lastCpuTicks: null
+  property var lastNetSample: null
+  readonly property int maxHistory: 60
   // An explicit argv also lets the isolated fixture run a fake sysfs tree.
   property var readerCommand: ["/usr/bin/python3", "-I", "-B",
     Qt.resolvedUrl("bin/odin2-portal-hardware").toString().replace(/^file:\/\//, ""), "--session", root.sessionToken]
+
+  function setOverlayMode(mode) {
+    if (mode !== "off" && mode !== "compact" && mode !== "full") return false
+    root.overlayMode = mode
+    if (mode !== "off") root.refresh()
+    return true
+  }
+  function cycleOverlay() {
+    var next = root.overlayMode === "off" ? "compact" : (root.overlayMode === "compact" ? "full" : "off")
+    root.setOverlayMode(next)
+    return next
+  }
+  function setOverlayCorner(corner) {
+    if (corner !== "top-left" && corner !== "top-right" && corner !== "bottom-left" && corner !== "bottom-right") return false
+    root.overlayCorner = corner
+    return true
+  }
+  function setWindowOpen(open) {
+    root.windowOpen = !!open
+    if (root.windowOpen) root.refresh()
+    return root.windowOpen
+  }
+  function toggleWindow() { return root.setWindowOpen(!root.windowOpen) }
+
+  function pushPoint(list, value) {
+    var next = (list || []).slice()
+    if (typeof value === "number" && isFinite(value)) {
+      next.push(value)
+      if (next.length > root.maxHistory) next.shift()
+    }
+    return next
+  }
+  function tickPct(prev, curr) {
+    if (!prev || !curr || prev.length < 2 || curr.length < 2) return null
+    var dt = curr[0] - prev[0]
+    var di = curr[1] - prev[1]
+    if (dt <= 0) return null
+    return Math.max(0, Math.min(100, Math.round((dt - di) * 1000 / dt) / 10))
+  }
+  function updateDerived(value, nowMs) {
+    var nextMetrics = {cpuPct: root.metrics.cpuPct, clusterPct: Object.assign({}, root.metrics.clusterPct),
+      rxBps: root.metrics.rxBps, txBps: root.metrics.txBps}
+    var ticks = value.cpu_ticks
+    if (ticks && Array.isArray(ticks.total)) {
+      if (root.lastCpuTicks && Array.isArray(root.lastCpuTicks.total)) {
+        var totalPct = root.tickPct(root.lastCpuTicks.total, ticks.total)
+        if (totalPct !== null) nextMetrics.cpuPct = totalPct
+        var prevCores = root.lastCpuTicks.cores || ({})
+        var currCores = ticks.cores || ({})
+        var clusters = {}
+        for (var i = 0; i < (value.cpus || []).length; i++) {
+          var cpu = value.cpus[i]
+          var sumDt = 0
+          var sumDi = 0
+          for (var j = 0; j < (cpu.cpus || []).length; j++) {
+            var cid = String(cpu.cpus[j])
+            var p = prevCores[cid]
+            var c = currCores[cid]
+            if (p && c && c[0] > p[0]) {
+              sumDt += (c[0] - p[0])
+              sumDi += Math.max(0, c[1] - p[1])
+            }
+          }
+          if (sumDt > 0) clusters[cpu.id] = Math.max(0, Math.min(100, Math.round((sumDt - sumDi) * 1000 / sumDt) / 10))
+        }
+        nextMetrics.clusterPct = clusters
+      }
+      root.lastCpuTicks = ticks
+    }
+    var net = value.network
+    if (net && net.present && typeof net.rx_bytes === "number" && typeof net.tx_bytes === "number") {
+      if (root.lastNetSample && root.lastNetSample.iface === net.interface && nowMs > root.lastNetSample.at) {
+        var dtSec = (nowMs - root.lastNetSample.at) / 1000
+        if (dtSec > 0.1 && net.rx_bytes >= root.lastNetSample.rx && net.tx_bytes >= root.lastNetSample.tx) {
+          nextMetrics.rxBps = Math.round((net.rx_bytes - root.lastNetSample.rx) / dtSec)
+          nextMetrics.txBps = Math.round((net.tx_bytes - root.lastNetSample.tx) / dtSec)
+        }
+      }
+      root.lastNetSample = {iface: net.interface, rx: net.rx_bytes, tx: net.tx_bytes, at: nowMs}
+    } else {
+      nextMetrics.rxBps = null
+      nextMetrics.txBps = null
+      root.lastNetSample = null
+    }
+    root.metrics = nextMetrics
+
+    var bat = value.battery || ({})
+    var batW = (typeof bat.calculated_power_w === "number" && isFinite(bat.calculated_power_w))
+      ? bat.calculated_power_w : ((typeof bat.power_w === "number" && isFinite(bat.power_w)) ? bat.power_w : null)
+    var mem = value.memory || ({})
+    var ramPct = (typeof mem.ram_used_mib === "number" && typeof mem.ram_total_mib === "number" && mem.ram_total_mib > 0)
+      ? Math.round(mem.ram_used_mib * 1000 / mem.ram_total_mib) / 10 : null
+    var gpuMhz = (value.gpus && value.gpus.length > 0) ? value.gpus[0].current_mhz : null
+    root.history = {
+      cpuC: root.pushPoint(root.history.cpuC, value.thermals?.cpu_c),
+      gpuC: root.pushPoint(root.history.gpuC, value.thermals?.gpu_c),
+      npuC: root.pushPoint(root.history.npuC, value.thermals?.npu_c),
+      cpuPct: root.pushPoint(root.history.cpuPct, nextMetrics.cpuPct),
+      fanRpm: root.pushPoint(root.history.fanRpm, value.fan?.rpm),
+      fanPct: root.pushPoint(root.history.fanPct, value.fan?.duty_percent),
+      batW: root.pushPoint(root.history.batW, batW),
+      gpuMhz: root.pushPoint(root.history.gpuMhz, gpuMhz),
+      ramPct: root.pushPoint(root.history.ramPct, ramPct),
+      rxKbs: root.pushPoint(root.history.rxKbs, nextMetrics.rxBps !== null ? nextMetrics.rxBps / 1024 : null),
+      txKbs: root.pushPoint(root.history.txKbs, nextMetrics.txBps !== null ? nextMetrics.txBps / 1024 : null)
+    }
+  }
 
   // Each child is read in chunks and killed once its output passes the limit,
   // so the shell process never holds more than outputLimit characters of it.
@@ -82,9 +197,11 @@ Item {
           || !Array.isArray(value.cpus) || !Array.isArray(value.gpus)
           || !Array.isArray(value.thermals?.sensors)
           || !value.fan || !value.battery) throw new Error("schema")
+      var nowMs = Date.now()
       root.snapshot = value
-      root.sampledAt = Date.now()
+      root.sampledAt = nowMs
       root.lastError = ""
+      if (value.supported) root.updateDerived(value, nowMs)
       if (root.startupManaged && !root.startupSuppressed && value.supported && value.controls?.available
           && !writer.running && !startup.running) {
         // A kernel thermal zone may own the fan (mainline Linux); power alone is then the restored state.
@@ -101,11 +218,24 @@ Item {
     }
   }
   Timer {
-    interval: (root.startupManaged && !root.startupSuppressed && !root.startupReady)
-      || root.controls?.owned || Date.now() - root.leaseTouchedAt < 15000 || root.readers.length ? 3000 : 15000
+    interval: (root.overlayMode !== "off" || root.windowOpen) ? 1000
+      : ((root.startupManaged && !root.startupSuppressed && !root.startupReady)
+        || root.controls?.owned || Date.now() - root.leaseTouchedAt < 15000 || root.readers.length ? 3000 : 15000)
     running: true
     repeat: true
     onTriggered: root.refresh()
+  }
+  Loader {
+    id: overlayLoader
+    active: root.overlayMode !== "off"
+    source: active ? Qt.resolvedUrl("OverlayHud.qml") : ""
+    onLoaded: if (item) item.service = root
+  }
+  Loader {
+    id: windowLoader
+    active: root.windowOpen
+    source: active ? Qt.resolvedUrl("DashboardWindow.qml") : ""
+    onLoaded: if (item) item.service = root
   }
   Process {
     id: bootstrap
@@ -208,7 +338,29 @@ Item {
         error: root.lastError, controls_available: root.controls?.available === true,
         controls: root.controls, control_error: root.controlError, startup_ready: root.startupReady,
         lighting: root.lighting,
+        overlay_mode: root.overlayMode, overlay_corner: root.overlayCorner, window_open: root.windowOpen,
+        metrics: root.metrics,
         instance_epoch: root.instanceEpoch})
+    }
+    function overlay(action: string): string {
+      var cmd = String(action || "cycle").trim().toLowerCase()
+      if (cmd === "toggle" || cmd === "cycle") return JSON.stringify({ok: true, mode: root.cycleOverlay(), corner: root.overlayCorner})
+      if (cmd === "off" || cmd === "compact" || cmd === "full") {
+        root.setOverlayMode(cmd)
+        return JSON.stringify({ok: true, mode: root.overlayMode, corner: root.overlayCorner})
+      }
+      if (cmd === "top-left" || cmd === "top-right" || cmd === "bottom-left" || cmd === "bottom-right") {
+        root.setOverlayCorner(cmd)
+        return JSON.stringify({ok: true, mode: root.overlayMode, corner: root.overlayCorner})
+      }
+      return JSON.stringify({ok: false, error: "Expected off, compact, full, cycle, or corner name"})
+    }
+    function window(action: string): string {
+      var cmd = String(action || "toggle").trim().toLowerCase()
+      if (cmd === "toggle") return JSON.stringify({ok: true, open: root.toggleWindow()})
+      if (cmd === "open") return JSON.stringify({ok: true, open: root.setWindowOpen(true)})
+      if (cmd === "close") return JSON.stringify({ok: true, open: root.setWindowOpen(false)})
+      return JSON.stringify({ok: false, error: "Expected toggle, open, or close"})
     }
     function control(request: string): void {
       try { root.control(JSON.parse(request)) }
