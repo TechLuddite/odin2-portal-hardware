@@ -23,8 +23,12 @@ FloatingWindow {
   visible: service?.windowOpen === true
   implicitWidth: 1080
   implicitHeight: 620
-  minimumSize: Qt.size(740, 500)
+  minimumSize: Qt.size(460, 440)
   color: Theme.Color.popups.background
+
+  readonly property bool compactWidth: root.width < Theme.Style.space(860)
+  readonly property bool narrowWidth: root.width < Theme.Style.space(520)
+  property string compactTab: "telemetry"
 
   onVisibleChanged: {
     if (!visible && service && service.windowOpen) service.setWindowOpen(false)
@@ -35,76 +39,133 @@ FloatingWindow {
     anchors.margins: Theme.Style.space(14)
     spacing: Theme.Style.space(10)
 
-    // Top cockpit toolbar
-    RowLayout {
+    // Top cockpit toolbar (single row on wide screens, wraps cleanly on half-screen tiles)
+    ColumnLayout {
       Layout.fillWidth: true
-      spacing: Theme.Style.space(10)
+      spacing: Theme.Style.space(8)
 
-      ColumnLayout {
+      RowLayout {
         Layout.fillWidth: true
-        spacing: 2
-        Text {
-          text: "Odin2 Portal Hardware Cockpit"
-          textFormat: Text.PlainText
-          color: root.fg
-          font.family: Theme.Style.font.family
-          font.pixelSize: Theme.Style.font.title
-          font.bold: true
-        }
-        Text {
-          text: (root.snap?.model || "AYN Odin 2 Portal")
-            + " · Live 1s telemetry · "
-            + (root.ctrl.power_mode ? "Power " + root.ctrl.power_mode : "Read-only")
-            + (root.ctrl.fan_mode ? " · Fan " + root.ctrl.fan_mode : "")
-            + (root.inf.active ? " · AI " + root.inf.label : "")
-          textFormat: Text.PlainText
-          elide: Text.ElideRight
+        spacing: Theme.Style.space(10)
+
+        ColumnLayout {
           Layout.fillWidth: true
+          Layout.minimumWidth: 0
+          spacing: 2
+          Text {
+            Layout.fillWidth: true
+            text: "Odin2 Portal Hardware Cockpit"
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            color: root.fg
+            font.family: Theme.Style.font.family
+            font.pixelSize: Theme.Style.font.title
+            font.bold: true
+          }
+          Text {
+            text: (root.snap?.model || "AYN Odin 2 Portal")
+              + " · Live 1s telemetry · "
+              + (root.ctrl.power_mode ? "Power " + root.ctrl.power_mode : "Read-only")
+              + (root.ctrl.fan_mode ? " · Fan " + root.ctrl.fan_mode : "")
+              + (root.inf.active ? " · AI " + root.inf.label : "")
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            Layout.fillWidth: true
+            color: root.fg
+            opacity: 0.72
+            font.family: Theme.Style.font.family
+            font.pixelSize: Theme.Style.font.caption
+          }
+        }
+
+        Text {
+          visible: !root.compactWidth
+          text: "HUD"
+          textFormat: Text.PlainText
           color: root.fg
           opacity: 0.72
           font.family: Theme.Style.font.family
           font.pixelSize: Theme.Style.font.caption
+          font.bold: true
+        }
+        Ui.ButtonGroup {
+          visible: !root.compactWidth
+          foreground: root.fg
+          options: [{value: "off", label: "Off"}, {value: "compact", label: "Mini"}, {value: "full", label: "Full"}]
+          value: root.service?.overlayMode ?? "off"
+          onChanged: function(value) { if (root.service) root.service.setOverlayMode(value) }
+        }
+        Ui.ButtonGroup {
+          visible: !root.compactWidth && (root.service?.overlayMode ?? "off") !== "off"
+          foreground: root.fg
+          options: [
+            {value: "top-left", label: "TL"},
+            {value: "top-right", label: "TR"},
+            {value: "bottom-left", label: "BL"},
+            {value: "bottom-right", label: "BR"}
+          ]
+          value: root.service?.overlayCorner ?? "top-left"
+          onChanged: function(value) { if (root.service) root.service.setOverlayCorner(value) }
+        }
+        Ui.Button {
+          text: "Close"
+          foreground: root.fg
+          bordered: true
+          onClicked: if (root.service) root.service.setWindowOpen(false)
         }
       }
 
-      Text {
-        text: "HUD"
-        textFormat: Text.PlainText
-        color: root.fg
-        opacity: 0.72
-        font.family: Theme.Style.font.family
-        font.pixelSize: Theme.Style.font.caption
-        font.bold: true
-      }
-      Ui.ButtonGroup {
-        foreground: root.fg
-        options: [{value: "off", label: "Off"}, {value: "compact", label: "Mini"}, {value: "full", label: "Full"}]
-        value: root.service?.overlayMode ?? "off"
-        onChanged: function(value) { if (root.service) root.service.setOverlayMode(value) }
-      }
-      Ui.ButtonGroup {
-        visible: (root.service?.overlayMode ?? "off") !== "off"
-        foreground: root.fg
-        options: [
-          {value: "top-left", label: "TL"},
-          {value: "top-right", label: "TR"},
-          {value: "bottom-left", label: "BL"},
-          {value: "bottom-right", label: "BR"}
-        ]
-        value: root.service?.overlayCorner ?? "top-left"
-        onChanged: function(value) { if (root.service) root.service.setOverlayCorner(value) }
-      }
-      Ui.Button {
-        text: "Close"
-        foreground: root.fg
-        bordered: true
-        onClicked: if (root.service) root.service.setWindowOpen(false)
+      Flow {
+        visible: root.compactWidth
+        Layout.fillWidth: true
+        spacing: Theme.Style.space(8)
+
+        Ui.ButtonGroup {
+          objectName: "compactViewTabs"
+          foreground: root.fg
+          options: [{value: "telemetry", label: "Telemetry"}, {value: "controls", label: "Controls"}]
+          value: root.compactTab
+          onChanged: function(value) { root.compactTab = value }
+        }
+
+        Row {
+          spacing: Theme.Style.space(6)
+          Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "HUD"
+            textFormat: Text.PlainText
+            color: root.fg
+            opacity: 0.72
+            font.family: Theme.Style.font.family
+            font.pixelSize: Theme.Style.font.caption
+            font.bold: true
+          }
+          Ui.ButtonGroup {
+            foreground: root.fg
+            options: [{value: "off", label: "Off"}, {value: "compact", label: "Mini"}, {value: "full", label: "Full"}]
+            value: root.service?.overlayMode ?? "off"
+            onChanged: function(value) { if (root.service) root.service.setOverlayMode(value) }
+          }
+        }
+
+        Ui.ButtonGroup {
+          visible: (root.service?.overlayMode ?? "off") !== "off"
+          foreground: root.fg
+          options: [
+            {value: "top-left", label: "TL"},
+            {value: "top-right", label: "TR"},
+            {value: "bottom-left", label: "BL"},
+            {value: "bottom-right", label: "BR"}
+          ]
+          value: root.service?.overlayCorner ?? "top-left"
+          onChanged: function(value) { if (root.service) root.service.setOverlayCorner(value) }
+        }
       }
     }
 
     Ui.PanelSeparator { Layout.fillWidth: true; foreground: root.fg }
 
-    // Two-column cockpit body
+    // Two-column cockpit body on wide screens, tabbed full-width body on half-screen tiles
     RowLayout {
       Layout.fillWidth: true
       Layout.fillHeight: true
@@ -112,8 +173,11 @@ FloatingWindow {
 
       // Left column: Full interactive controls (Power, Fan, Lights, Restore)
       Ui.BorderSurface {
-        Layout.preferredWidth: Theme.Style.space(350)
+        visible: !root.compactWidth || root.compactTab === "controls"
+        Layout.preferredWidth: root.compactWidth ? -1 : Theme.Style.space(350)
+        Layout.fillWidth: root.compactWidth
         Layout.fillHeight: true
+        Layout.minimumWidth: 0
         radius: Theme.Style.cornerRadius
         color: Qt.tint(Theme.Color.popups.background, Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.03))
         borderSpec: Theme.Border.surfaceSpec("popups", "border", Theme.Color.popups.border, Theme.Style.normalBorderWidth)
@@ -136,8 +200,10 @@ FloatingWindow {
 
       // Right column: Rolling 60s charts, clocks, memory/zram, NPU/AI, network, hottest sensors
       Flickable {
+        visible: !root.compactWidth || root.compactTab === "telemetry"
         Layout.fillWidth: true
         Layout.fillHeight: true
+        Layout.minimumWidth: 0
         clip: true
         contentWidth: width
         contentHeight: telemetryCol.implicitHeight
@@ -151,12 +217,14 @@ FloatingWindow {
           // 2x2 Rolling History Sparkline Cards
           GridLayout {
             Layout.fillWidth: true
-            columns: 2
+            columns: root.narrowWidth ? 1 : 2
             columnSpacing: Theme.Style.space(10)
             rowSpacing: Theme.Style.space(10)
 
             MeterTile {
               Layout.fillWidth: true
+              Layout.preferredWidth: 1
+              Layout.minimumWidth: 0
               title: "CPU THERMAL & LOAD"
               value: Model.format(root.snap?.thermals?.cpu_c, "°C", 1)
               badge: root.metrics.cpuPct !== null ? Model.format(root.metrics.cpuPct, "% load", 0) : ""
@@ -173,6 +241,8 @@ FloatingWindow {
 
             MeterTile {
               Layout.fillWidth: true
+              Layout.preferredWidth: 1
+              Layout.minimumWidth: 0
               title: "GPU THERMAL & CLOCK"
               value: Model.format(root.snap?.thermals?.gpu_c, "°C", 1)
               badge: root.snap?.gpus?.length ? Model.format(root.snap.gpus[0].current_mhz, " MHz", 0) : ""
@@ -190,6 +260,8 @@ FloatingWindow {
 
             MeterTile {
               Layout.fillWidth: true
+              Layout.preferredWidth: 1
+              Layout.minimumWidth: 0
               title: "COOLING FAN"
               value: Model.format(root.snap?.fan?.rpm, " RPM", 0)
               badge: Model.format(root.snap?.fan?.duty_percent, "% PWM", 0)
@@ -203,6 +275,8 @@ FloatingWindow {
 
             MeterTile {
               Layout.fillWidth: true
+              Layout.preferredWidth: 1
+              Layout.minimumWidth: 0
               title: "BATTERY & POWER DRAW"
               value: Model.format(root.batPower, " W", 1)
               badge: Model.format(root.snap?.battery?.capacity_percent, "%", 0)
@@ -240,7 +314,8 @@ FloatingWindow {
                   Layout.fillWidth: true
                   spacing: Theme.Style.space(8)
                   Text {
-                    Layout.preferredWidth: Theme.Style.space(78)
+                    Layout.preferredWidth: Theme.Style.space(root.narrowWidth ? 76 : 96)
+                    elide: Text.ElideRight
                     text: Model.clusterShort(parent.modelData) + " (" + parent.modelData.cpus.join(",") + ")"
                     textFormat: Text.PlainText
                     color: root.fg
@@ -250,6 +325,7 @@ FloatingWindow {
                   }
                   Rectangle {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: Theme.Style.space(36)
                     height: 6
                     radius: 3
                     color: Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.14)
@@ -263,7 +339,8 @@ FloatingWindow {
                     }
                   }
                   Text {
-                    Layout.preferredWidth: Theme.Style.space(138)
+                    Layout.preferredWidth: Theme.Style.space(root.narrowWidth ? 132 : 176)
+                    elide: Text.ElideRight
                     horizontalAlignment: Text.AlignRight
                     text: Model.ghz(parent.modelData.current_mhz) + " / " + Model.ghz(parent.modelData.maximum_mhz)
                       + (typeof root.metrics.clusterPct?.[parent.modelData.id] === "number"
@@ -282,7 +359,8 @@ FloatingWindow {
                   Layout.fillWidth: true
                   spacing: Theme.Style.space(8)
                   Text {
-                    Layout.preferredWidth: Theme.Style.space(78)
+                    Layout.preferredWidth: Theme.Style.space(root.narrowWidth ? 76 : 96)
+                    elide: Text.ElideRight
                     text: "UFS"
                     textFormat: Text.PlainText
                     color: root.fg
@@ -292,6 +370,7 @@ FloatingWindow {
                   }
                   Rectangle {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: Theme.Style.space(36)
                     height: 6
                     radius: 3
                     color: Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.14)
@@ -305,7 +384,8 @@ FloatingWindow {
                     }
                   }
                   Text {
-                    Layout.preferredWidth: Theme.Style.space(138)
+                    Layout.preferredWidth: Theme.Style.space(root.narrowWidth ? 132 : 176)
+                    elide: Text.ElideRight
                     horizontalAlignment: Text.AlignRight
                     text: Model.format(parent.modelData.current_mhz, " MHz", 0) + " · " + Model.governor(parent.modelData.governor)
                     textFormat: Text.PlainText
@@ -320,13 +400,16 @@ FloatingWindow {
 
           // Memory/zram, Hexagon NPU/AI, and Network row
           GridLayout {
+            id: summaryGrid
             Layout.fillWidth: true
-            columns: 3
+            columns: root.narrowWidth ? 1 : (telemetryCol.width < Theme.Style.space(620) ? 2 : 3)
             columnSpacing: Theme.Style.space(8)
             rowSpacing: Theme.Style.space(8)
 
             MeterTile {
               Layout.fillWidth: true
+              Layout.preferredWidth: 1
+              Layout.minimumWidth: 0
               title: "MEMORY & ZRAM"
               value: Model.gib(root.mem.ram_used_mib, 1)
               badge: typeof root.mem.zram_ratio === "number" ? root.mem.zram_ratio.toFixed(1) + "x" : ""
@@ -339,6 +422,8 @@ FloatingWindow {
 
             MeterTile {
               Layout.fillWidth: true
+              Layout.preferredWidth: 1
+              Layout.minimumWidth: 0
               title: "HEXAGON NPU · AI"
               value: root.inf.active ? root.inf.label
                 : ("CDSP " + (root.npu.cdsp_state === "running" ? "Running" : (root.npu.cdsp_state || "—")))
@@ -350,6 +435,9 @@ FloatingWindow {
 
             MeterTile {
               Layout.fillWidth: true
+              Layout.preferredWidth: 1
+              Layout.minimumWidth: 0
+              Layout.columnSpan: summaryGrid.columns === 2 ? 2 : 1
               title: "NETWORK"
               value: root.net.present ? ("↓ " + Model.rate(root.metrics.rxBps)) : "Offline"
               badge: root.net.interface || ""
@@ -375,7 +463,7 @@ FloatingWindow {
               Ui.PanelSectionHeader { text: "HOTTEST THERMAL ZONES"; foreground: root.fg }
               GridLayout {
                 Layout.fillWidth: true
-                columns: 2
+                columns: root.narrowWidth ? 1 : 2
                 columnSpacing: Theme.Style.space(14)
                 rowSpacing: Theme.Style.space(4)
                 Repeater {
@@ -383,6 +471,8 @@ FloatingWindow {
                   StatRow {
                     required property var modelData
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
                     label: modelData.name.replace(/-thermal$/, "")
                     value: Model.format(modelData.temperature_c, "°C", 1)
                     foreground: (modelData.temperature_c ?? 0) >= 85 ? Theme.Color.urgent : root.fg
