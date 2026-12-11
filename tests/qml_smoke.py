@@ -84,6 +84,37 @@ request = json.loads(sys.argv[-1])
 assert request["op"] in {"power", "fan", "rgb", "restore", "lighting", "lights-off"}
 print(json.dumps({"available": True, "owned": request["op"] != "restore", "error": "", "power_mode": request.get("mode")}))
 ''')
+        fake_hyprctl = root / "fake-hyprctl"
+        hypr_log = root / "hyprctl-calls.txt"
+        fake_hyprctl.write_text(f'''#!/usr/bin/env python3
+import json, pathlib, re, sys
+log = pathlib.Path({str(hypr_log)!r})
+args = sys.argv[1:]
+if args == ["-j", "monitors"]:
+    t = 1
+    if log.exists():
+        for line in log.read_text().splitlines():
+            m = re.search(r"transform\\s*=\\s*(\\d)", line)
+            if m:
+                t = int(m.group(1))
+    print(json.dumps([{{"name": "DSI-1", "width": 1080, "height": 1920, "refreshRate": 165.0, "x": 0, "y": 0, "scale": 1.5, "transform": t}}]))
+elif len(args) == 2 and args[0] == "eval" and "hl.monitor(" in args[1] and "touchdevice" in args[1]:
+    with log.open("a") as f:
+        f.write(args[1] + "\\n")
+    print("ok")
+else:
+    sys.exit(2)
+''')
+        fake_hyprctl.chmod(0o755)
+        fake_sensor = root / "fake-sensor"
+        fake_sensor.write_text('''#!/usr/bin/env python3
+import sys, time
+print("=== Has accelerometer (orientation: normal)", flush=True)
+time.sleep(0.05)
+print("Accelerometer orientation changed: bottom-up", flush=True)
+time.sleep(5)
+''')
+        fake_sensor.chmod(0o755)
         command = ["/usr/bin/python3", "-I", "-B", str(root / "bin/odin2-portal-hardware"), "--sys-root", str(sysroot)]
         qml = '''import QtQuick
 import Quickshell
@@ -125,15 +156,22 @@ ShellRoot {
     property string overlayMode: "off"
     property string overlayCorner: "top-left"
     property bool windowOpen: false
+    property bool displayAvailable: true
+    property int displayTransform: 1
+    property bool autoRotate: false
+    property string rotationError: ""
     property bool controlling: false
     property string controlError: ""
     function setOverlayMode(m) { overlayMode = m }
     function setOverlayCorner(c) { overlayCorner = c }
     function setWindowOpen(o) { windowOpen = !!o }
+    function setRotationDegrees(d) { displayTransform = d === 90 ? 0 : (d === 180 ? 3 : (d === 270 ? 2 : 1)) }
+    function setAutoRotate(on) { autoRotate = !!on }
     function control(req) {}
   }
   DashboardWindow { id: cockpitPreview; service: hudService }
-  Service { id: service; startupManaged: false; readerCommand: __COMMAND__; controlCommand: __CONTROL__ }
+  Service { id: service; startupManaged: false; readerCommand: __COMMAND__; controlCommand: __CONTROL__
+    monitorReadCommand: __MON_READ__; hyprctlBin: __HYPRCTL__; sensorCommand: __SENSOR__ }
   QtObject {
     id: bar
     property bool vertical: false
@@ -377,6 +415,19 @@ ShellRoot {
             root.stage = 18
           })
           else { hudService.windowOpen = false; root.stage = 18 }
+        } else if (root.stage === 18) {
+          root.check(service.displayAvailable === true && service.displayName === "DSI-1", "display detected")
+          root.check(service.displayTransform === 1, "initial landscape transform")
+          root.check(service.setRotationDegrees(90), "manual rotate to 90 deg")
+          root.check(service.displayTransform === 0, "manual transform 0 applied")
+          root.check(service.setAutoRotate(true), "auto-rotate enabled")
+          root.stage = 19
+        } else if (root.stage === 19) {
+          if (service.displayTransform !== 3) return
+          root.check(service.accelAvailable === true && service.autoRotate === true, "sensor auto-rotated to bottom-up")
+          root.check(service.setRotationDegrees(0), "manual override restores 0 deg")
+          root.check(service.autoRotate === false && service.displayTransform === 1, "manual override disables auto-rotate")
+          root.stage = 20
         } else {
           console.log("PORTAL HARDWARE QML PASS")
           Qt.quit()
@@ -385,7 +436,7 @@ ShellRoot {
     }
   }
 }
-'''.replace("__COMMAND__", json.dumps(command)).replace("__CONTROL__", json.dumps(["/usr/bin/python3", "-I", "-B", str(fake_control)])).replace("__ARTIFACTS__", json.dumps(str(args.artifacts) if args.artifacts else "")).replace("__HUD_PREVIEW__", "OverlayHudPreview { id: hudPreview; x: 24; y: 24; service: hudService }" if not args.wayland_socket else "OverlayHud { id: hudPreview; service: hudService }").replace("__HUD_ROOT__", "hudPreview" if not args.wayland_socket else "hudPreview.contentItem")
+'''.replace("__COMMAND__", json.dumps(command)).replace("__CONTROL__", json.dumps(["/usr/bin/python3", "-I", "-B", str(fake_control)])).replace("__MON_READ__", json.dumps([str(fake_hyprctl), "-j", "monitors"])).replace("__HYPRCTL__", json.dumps(str(fake_hyprctl))).replace("__SENSOR__", json.dumps([str(fake_sensor)])).replace("__ARTIFACTS__", json.dumps(str(args.artifacts) if args.artifacts else "")).replace("__HUD_PREVIEW__", "OverlayHudPreview { id: hudPreview; x: 24; y: 24; service: hudService }" if not args.wayland_socket else "OverlayHud { id: hudPreview; service: hudService }").replace("__HUD_ROOT__", "hudPreview" if not args.wayland_socket else "hudPreview.contentItem")
         (root / "shell.qml").write_text(qml)
         env = {**os.environ, "HOME": str(root / "home"), "XDG_RUNTIME_DIR": str(root / "runtime"),
                "XDG_CONFIG_HOME": str(root / "config"), "XDG_STATE_HOME": str(root / "state"),

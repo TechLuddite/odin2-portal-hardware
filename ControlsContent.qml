@@ -296,6 +296,67 @@ ColumnLayout {
     StatRow { Layout.fillWidth: true; label: "Right ring"; value: Model.ringSummary(root.state.rings, "r"); foreground: root.foreground }
   }
 
+  Ui.PanelSeparator {
+    visible: root.service?.displayAvailable === true
+    Layout.fillWidth: true
+    foreground: root.foreground
+  }
+
+  // Screen rotation controls (manual + auto-rotate)
+  ColumnLayout {
+    visible: root.service?.displayAvailable === true
+    Layout.fillWidth: true
+    spacing: Theme.Style.space(6)
+    Ui.PanelSectionHeader { text: "SCREEN ROTATION"; foreground: root.foreground }
+    Ui.ButtonGroup {
+      objectName: "cockpitRotationModes"
+      Layout.fillWidth: true
+      foreground: root.foreground
+      options: [
+        {value: "0", label: "0°"},
+        {value: "90", label: "90°"},
+        {value: "180", label: "180°"},
+        {value: "270", label: "270°"}
+      ]
+      value: String(Model.transformToDegrees(root.service?.displayTransform ?? 1))
+      onChanged: function(value) { if (root.service) root.service.setRotationDegrees(Number(value)) }
+    }
+    RowLayout {
+      Layout.fillWidth: true
+      spacing: Theme.Style.space(8)
+      Ui.Button {
+        objectName: "cockpitAutoRotateButton"
+        text: root.service?.autoRotate ? "Auto-rotate: On" : "Auto-rotate: Off"
+        foreground: root.foreground
+        bordered: true
+        selected: root.service?.autoRotate === true
+        focusable: true
+        onClicked: if (root.service) root.service.setAutoRotate(!root.service.autoRotate)
+      }
+      Text {
+        Layout.fillWidth: true
+        horizontalAlignment: Text.AlignRight
+        text: Model.rotationLabel(root.service?.displayTransform ?? 1)
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        color: root.foreground
+        opacity: 0.72
+        font.family: Theme.Style.font.family
+        font.pixelSize: Theme.Style.font.caption
+      }
+    }
+    Text {
+      visible: (root.service?.rotationError || "") !== ""
+      Layout.fillWidth: true
+      text: root.service?.rotationError || ""
+      textFormat: Text.PlainText
+      wrapMode: Text.Wrap
+      color: Theme.Color.urgent
+      font.family: Theme.Style.font.family
+      font.pixelSize: Theme.Style.font.caption
+    }
+  }
+
   Ui.PanelSeparator { Layout.fillWidth: true; foreground: root.foreground }
 
   ColumnLayout {

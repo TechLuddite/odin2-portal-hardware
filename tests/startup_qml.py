@@ -13,6 +13,7 @@ def run(kernel_fan):
         root=Path(directory)
         (root/'runtime').mkdir(mode=0o700)
         shutil.copy2(repo/'Service.qml',root/'Service.qml')
+        shutil.copy2(repo/'Model.js',root/'Model.js')
         helper=root/'helper.py';counter=root/'startup-count'
         helper.write_text('''import json,pathlib,sys
 count=pathlib.Path(sys.argv[1]);mode=sys.argv[2]
@@ -30,7 +31,7 @@ print(json.dumps(dict(controls,startup='ready') if mode=='start' else {'schema_v
         (root/'shell.qml').write_text('''import QtQuick
 import Quickshell
 ShellRoot {
-  Service { id: service; handoffCommand: __ADOPT__; readerCommand: __READ__.concat([sessionToken]); startupCommand: __START__ }
+  Service { id: service; monitorReadCommand: []; handoffCommand: __ADOPT__; readerCommand: __READ__.concat([sessionToken]); startupCommand: __START__ }
   property int ticks: 0
   property int stable: 0
   Timer { interval: 100; running: true; repeat: true

@@ -168,6 +168,53 @@ function ringSummary(rings, prefix) {
   return "#" + hex + " · " + Math.round(first.brightness / 255 * 100) + "%"
 }
 
+// Portal DSI-1 is a native portrait panel mounted 90 deg CCW (Hyprland transform 1 = normal landscape).
+function transformToDegrees(transform) {
+  var t = Number(transform)
+  if (t === 1) return 0
+  if (t === 0) return 90
+  if (t === 3) return 180
+  if (t === 2) return 270
+  return 0
+}
+
+function degreesToTransform(degrees) {
+  var d = ((Number(degrees) % 360) + 360) % 360
+  if (d === 0) return 1
+  if (d === 90) return 0
+  if (d === 180) return 3
+  if (d === 270) return 2
+  return 1
+}
+
+function rotationLabel(transform) {
+  var d = transformToDegrees(transform)
+  if (d === 0) return "Landscape (0°)"
+  if (d === 90) return "Portrait (90°)"
+  if (d === 180) return "Flipped (180°)"
+  if (d === 270) return "Portrait (270°)"
+  return "Landscape (0°)"
+}
+
+function sensorOrientationToTransform(orientation) {
+  var key = String(orientation || "").trim().toLowerCase()
+  if (key === "normal") return 1
+  if (key === "right-up") return 0
+  if (key === "bottom-up") return 3
+  if (key === "left-up") return 2
+  return -1
+}
+
+function parseSensorLine(line) {
+  var text = String(line || "").trim()
+  if (text.indexOf("No accelerometer") !== -1) return {kind: "none"}
+  var hasMatch = text.match(/Has accelerometer\s*\(orientation:\s*([a-z-]+)\)/i)
+  if (hasMatch) return {kind: "orientation", orientation: hasMatch[1].toLowerCase()}
+  var chgMatch = text.match(/Accelerometer orientation changed:\s*([a-z-]+)/i)
+  if (chgMatch) return {kind: "orientation", orientation: chgMatch[1].toLowerCase()}
+  return null
+}
+
 function inferenceSummary(snapshot) {
   var inf = snapshot?.inference
   if (!inf) return {active: false, label: "Standby", detail: "Router idle"}
