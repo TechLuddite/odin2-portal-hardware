@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "Model.js" as Model
 
 Item {
   id: root
@@ -37,6 +38,19 @@ Item {
   property string overlayMode: "off"
   property string overlayCorner: "top-left"
   property bool windowOpen: false
+  property string displayName: "DSI-1"
+  property int displayTransform: 1
+  property double displayScale: 1.5
+  property int displayX: 0
+  property int displayY: 0
+  property bool displayAvailable: false
+  property bool autoRotate: false
+  property bool accelAvailable: false
+  property string rotationError: ""
+  property var monitorReadCommand: ["/usr/bin/hyprctl", "-j", "monitors"]
+  property var hyprctlBin: "/usr/bin/hyprctl"
+  property var sensorCommand: ["/usr/bin/monitor-sensor", "--accel"]
+  property var rotateCommand: []
   property var metrics: ({cpuPct: null, clusterPct: {}, rxBps: null, txBps: null})
   property var history: ({cpuC: [], gpuC: [], npuC: [], cpuPct: [], fanRpm: [], fanPct: [], batW: [], gpuMhz: [], ramPct: [], rxKbs: [], txKbs: []})
   property var lastCpuTicks: null
@@ -64,10 +78,90 @@ Item {
   }
   function setWindowOpen(open) {
     root.windowOpen = !!open
-    if (root.windowOpen) root.refresh()
+    if (root.windowOpen) { root.refresh(); root.refreshDisplay() }
     return root.windowOpen
   }
   function toggleWindow() { return root.setWindowOpen(!root.windowOpen) }
+
+  function refreshDisplay() {
+    if (!monitorReader.running && root.monitorReadCommand.length > 0) monitorReader.running = true
+  }
+  function applyDisplayTransform(transform, fromSensor) {
+    var t = Number(transform)
+    if (t !== 0 && t !== 1 && t !== 2 && t !== 3) return false
+    if (!fromSensor && root.autoRotate) root.setAutoRotate(false)
+    if (!/^[A-Za-z0-9._-]+$/.test(root.displayName)) return false
+    var scale = (typeof root.displayScale === "number" && isFinite(root.displayScale) && root.displayScale > 0)
+      ? root.displayScale : 1.5
+    var pos = String(Math.round(root.displayX)) + "x" + String(Math.round(root.displayY))
+    var lua = "hl.monitor({ output = \"" + root.displayName + "\", mode = \"preferred\", position = \"" + pos
+      + "\", scale = " + String(scale) + ", transform = " + String(t) + " }); "
+      + "hl.config({ input = { touchdevice = { output = \"" + root.displayName + "\", transform = " + String(t) + " } } })"
+    root.rotationError = ""
+    root.displayTransform = t
+    root.rotateCommand = [root.hyprctlBin, "eval", lua]
+    if (rotator.running) rotator.running = false
+    rotator.running = true
+    return true
+  }
+  function setRotationDegrees(degrees) {
+    return root.applyDisplayTransform(Model.degreesToTransform(degrees), false)
+  }
+  function stepRotation(deltaDeg) {
+    var cur = Model.transformToDegrees(root.displayTransform)
+    return root.setRotationDegrees((cur + deltaDeg + 360) % 360)
+  }
+  function setAutoRotate(enabled) {
+    var on = !!enabled
+    root.autoRotate = on
+    root.rotationError = ""
+    if (on) {
+      if (!sensorWatcher.running && root.sensorCommand.length > 0) sensorWatcher.running = true
+    } else {
+      if (sensorWatcher.running) sensorWatcher.signal(15)
+    }
+    return root.autoRotate
+  }
+  function acceptMonitors(text) {
+    if (text.length > 65536) return
+    try {
+      var list = JSON.parse(text)
+      if (!Array.isArray(list) || list.length === 0) return
+      var chosen = null
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].name === "DSI-1") { chosen = list[i]; break }
+      }
+      if (!chosen) chosen = list[0]
+      if (!chosen || typeof chosen.name !== "string") return
+      root.displayName = chosen.name
+      if (typeof chosen.transform === "number" && chosen.transform >= 0 && chosen.transform <= 3)
+        root.displayTransform = chosen.transform
+      if (typeof chosen.scale === "number" && isFinite(chosen.scale) && chosen.scale > 0)
+        root.displayScale = chosen.scale
+      if (typeof chosen.x === "number" && isFinite(chosen.x)) root.displayX = Math.round(chosen.x)
+      if (typeof chosen.y === "number" && isFinite(chosen.y)) root.displayY = Math.round(chosen.y)
+      root.displayAvailable = true
+    } catch (error) {}
+  }
+  function handleSensorLine(line) {
+    if (String(line || "").length > 512) return
+    var parsed = Model.parseSensorLine(line)
+    if (!parsed) return
+    if (parsed.kind === "none") {
+      root.accelAvailable = false
+      root.autoRotate = false
+      root.rotationError = "No accelerometer detected (iio-sensor-proxy)."
+      if (sensorWatcher.running) sensorWatcher.signal(15)
+      return
+    }
+    if (parsed.kind === "orientation") {
+      root.accelAvailable = true
+      root.rotationError = ""
+      var target = Model.sensorOrientationToTransform(parsed.orientation)
+      if (root.autoRotate && target >= 0 && target !== root.displayTransform)
+        root.applyDisplayTransform(target, true)
+    }
+  }
 
   function pushPoint(list, value) {
     var next = (list || []).slice()
@@ -184,7 +278,7 @@ Item {
     var next = root.readers.filter(function(item) { return item !== client })
     if (active) next.push(client)
     root.readers = next
-    if (active) root.refresh()
+    if (active) { root.refresh(); root.refreshDisplay() }
   }
   function accept(text) {
     if (text.length > 65536) {
@@ -329,6 +423,43 @@ Item {
         root.lastError = "Hardware reader stopped unexpectedly."
     }
   }
+  Process {
+    id: monitorReader
+    command: root.monitorReadCommand
+    property string out: ""
+    property bool over: false
+    onStarted: { out = ""; over = false }
+    stdout: SplitParser { splitMarker: ""; onRead: function(chunk) { root.take(monitorReader, chunk) } }
+    onExited: function(code, status) {
+      if (!monitorReader.over && code === 0 && status === 0) root.acceptMonitors(monitorReader.out)
+    }
+  }
+  Process {
+    id: rotator
+    command: root.rotateCommand
+    property string out: ""
+    property bool over: false
+    onStarted: { out = ""; over = false }
+    stdout: SplitParser { splitMarker: ""; onRead: function(chunk) { root.take(rotator, chunk) } }
+    onExited: function(code, status) {
+      if (code !== 0 || status !== 0 || rotator.out.indexOf("ok") === -1)
+        root.rotationError = "Could not apply display rotation."
+      else root.refreshDisplay()
+    }
+  }
+  Process {
+    id: sensorWatcher
+    command: root.sensorCommand
+    stdout: SplitParser { onRead: function(line) { root.handleSensorLine(line) } }
+    onExited: function(code, status) {
+      if (root.autoRotate) {
+        root.autoRotate = false
+        root.accelAvailable = false
+        if (root.rotationError === "")
+          root.rotationError = "Auto-rotate requires iio-sensor-proxy and an active accelerometer."
+      }
+    }
+  }
   IpcHandler {
     target: "odin2-portal-hardware"
     function refresh(): void { root.refresh() }
@@ -339,8 +470,27 @@ Item {
         controls: root.controls, control_error: root.controlError, startup_ready: root.startupReady,
         lighting: root.lighting,
         overlay_mode: root.overlayMode, overlay_corner: root.overlayCorner, window_open: root.windowOpen,
+        display: {name: root.displayName, available: root.displayAvailable, transform: root.displayTransform,
+          degrees: Model.transformToDegrees(root.displayTransform), auto_rotate: root.autoRotate,
+          accel_available: root.accelAvailable, error: root.rotationError},
         metrics: root.metrics,
         instance_epoch: root.instanceEpoch})
+    }
+    function rotate(action: string): string {
+      var cmd = String(action || "").trim().toLowerCase()
+      if (cmd === "0" || cmd === "landscape") root.setRotationDegrees(0)
+      else if (cmd === "90" || cmd === "portrait") root.setRotationDegrees(90)
+      else if (cmd === "180" || cmd === "landscape-flipped" || cmd === "flipped") root.setRotationDegrees(180)
+      else if (cmd === "270" || cmd === "portrait-flipped") root.setRotationDegrees(270)
+      else if (cmd === "cw") root.stepRotation(90)
+      else if (cmd === "ccw") root.stepRotation(-90)
+      else if (cmd === "auto" || cmd === "on") root.setAutoRotate(true)
+      else if (cmd === "off" || cmd === "manual" || cmd === "lock") root.setAutoRotate(false)
+      else if (cmd === "toggle-auto") root.setAutoRotate(!root.autoRotate)
+      else return JSON.stringify({ok: false, error: "Expected 0, 90, 180, 270, cw, ccw, auto, off, or toggle-auto"})
+      return JSON.stringify({ok: true, display: root.displayName, transform: root.displayTransform,
+        degrees: Model.transformToDegrees(root.displayTransform), auto_rotate: root.autoRotate,
+        accel_available: root.accelAvailable, error: root.rotationError})
     }
     function overlay(action: string): string {
       var cmd = String(action || "cycle").trim().toLowerCase()
@@ -381,5 +531,5 @@ Item {
       } catch (error) { return JSON.stringify({error: "Invalid navigation request"}) }
     }
   }
-  Component.onCompleted: { if (startupManaged && handoffManaged) bootstrap.running = true; else refresh() }
+  Component.onCompleted: { if (startupManaged && handoffManaged) bootstrap.running = true; else refresh(); refreshDisplay() }
 }

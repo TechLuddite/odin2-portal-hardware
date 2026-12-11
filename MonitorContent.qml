@@ -214,9 +214,9 @@ FocusScope {
         font.pixelSize: Theme.Style.font.caption
       }
 
-      // Fast-action hardware controls on the main page
+      // Fast-action hardware & display controls on the main page
       Ui.BorderSurface {
-        visible: root.ctrl.available === true
+        visible: root.ctrl.available === true || root.service?.displayAvailable === true
         Layout.fillWidth: true
         implicitHeight: quickControls.implicitHeight + Theme.Style.space(16)
         radius: Theme.Style.cornerRadius
@@ -231,6 +231,7 @@ FocusScope {
           spacing: Theme.Style.space(6)
 
           RowLayout {
+            visible: root.ctrl.available === true
             Layout.fillWidth: true
             spacing: Theme.Style.space(8)
             Text {
@@ -256,7 +257,7 @@ FocusScope {
 
           Text {
             objectName: "kernelFanNote"
-            visible: root.kernelFan
+            visible: root.ctrl.available === true && root.kernelFan
             Layout.fillWidth: true
             text: "Kernel thermal zones drive the fan. Manual fan modes are unavailable."
             textFormat: Text.PlainText
@@ -268,7 +269,7 @@ FocusScope {
           }
 
           RowLayout {
-            visible: !root.kernelFan
+            visible: root.ctrl.available === true && !root.kernelFan
             Layout.fillWidth: true
             spacing: Theme.Style.space(8)
             Text {
@@ -293,7 +294,7 @@ FocusScope {
           }
 
           RowLayout {
-            visible: !root.kernelFan && root.ctrl.fan_mode === "manual"
+            visible: root.ctrl.available === true && !root.kernelFan && root.ctrl.fan_mode === "manual"
             Layout.fillWidth: true
             spacing: Theme.Style.space(8)
             Text {
@@ -321,6 +322,7 @@ FocusScope {
           }
 
           RowLayout {
+            visible: root.ctrl.available === true
             Layout.fillWidth: true
             spacing: Theme.Style.space(8)
             Text {
@@ -369,7 +371,7 @@ FocusScope {
           // Inline collapsible ring color & brightness controls
           ColumnLayout {
             objectName: "lightsDrawer"
-            visible: root.lightsOpen
+            visible: root.ctrl.available === true && root.lightsOpen
             Layout.fillWidth: true
             spacing: Theme.Style.space(6)
             Ui.PanelSeparator { Layout.fillWidth: true; foreground: root.foreground }
@@ -450,6 +452,56 @@ FocusScope {
                 onClicked: root.applyLights(true)
               }
             }
+          }
+
+          RowLayout {
+            visible: root.service?.displayAvailable === true
+            Layout.fillWidth: true
+            spacing: Theme.Style.space(8)
+            Text {
+              text: "ROTATE"
+              textFormat: Text.PlainText
+              color: root.foreground
+              opacity: 0.72
+              font.family: Theme.Style.font.family
+              font.pixelSize: Theme.Style.font.caption
+              font.bold: true
+              Layout.preferredWidth: Theme.Style.space(48)
+            }
+            Ui.ButtonGroup {
+              objectName: "rotationModes"
+              Layout.fillWidth: true
+              foreground: root.foreground
+              options: [
+                {value: "0", label: "0°"},
+                {value: "90", label: "90°"},
+                {value: "180", label: "180°"},
+                {value: "270", label: "270°"}
+              ]
+              value: String(Model.transformToDegrees(root.service?.displayTransform ?? 1))
+              onChanged: function(value) { if (root.service) root.service.setRotationDegrees(Number(value)) }
+            }
+            Ui.Button {
+              objectName: "autoRotateButton"
+              text: "Auto"
+              foreground: root.foreground
+              bordered: true
+              selected: root.service?.autoRotate === true
+              focusable: true
+              onClicked: if (root.service) root.service.setAutoRotate(!root.service.autoRotate)
+            }
+          }
+
+          Text {
+            objectName: "rotationErrorText"
+            visible: (root.service?.rotationError || "") !== ""
+            Layout.fillWidth: true
+            text: root.service?.rotationError || ""
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            color: Theme.Color.urgent
+            font.family: Theme.Style.font.family
+            font.pixelSize: Theme.Style.font.caption
           }
         }
       }

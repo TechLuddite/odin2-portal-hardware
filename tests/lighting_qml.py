@@ -13,6 +13,7 @@ def main():
         root = Path(directory)
         (root / "runtime").mkdir(mode=0o700)
         shutil.copy2(repo / "Service.qml", root / "Service.qml")
+        shutil.copy2(repo / "Model.js", root / "Model.js")
         helper = root / "helper.py"
         state = root / "state.json"
         state.write_text(json.dumps(dict(count=0, needs=True, fail=False)))
@@ -38,7 +39,7 @@ ShellRoot {
   property int stage: 0
   property int ticks: 0
   property int waited: 0
-  Service { id: service; startupManaged: false; startupReady: true; lightingManaged: true
+  Service { id: service; startupManaged: false; startupReady: true; lightingManaged: true; monitorReadCommand: []
     readerCommand: __READ__; lightingCommand: __SYNC__; controlCommand: __WRITE__ }
   function check(ok, message) { if (!ok) throw new Error(message) }
   Timer { interval: 100; running: true; repeat: true
