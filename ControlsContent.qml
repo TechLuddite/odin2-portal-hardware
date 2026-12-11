@@ -72,20 +72,6 @@ ColumnLayout {
   }
 
   Text {
-    objectName: "thermalWarning"
-    Layout.fillWidth: true
-    visible: (Model.temperature(root.service?.snapshot) ?? 0) >= 85
-    text: "Hot: " + Model.format(Model.temperature(root.service?.snapshot), "°C", 1) + ". Fan "
-      + Model.format(root.service?.snapshot?.fan?.duty_percent, "%", 0) + " · "
-      + Model.format(root.service?.snapshot?.fan?.rpm, " RPM", 0) + ". Consider reducing load or lowering power level."
-    textFormat: Text.PlainText
-    wrapMode: Text.Wrap
-    color: Theme.Color.urgent
-    font.family: Theme.Style.font.family
-    font.pixelSize: Theme.Style.font.caption
-  }
-
-  Text {
     Layout.fillWidth: true
     visible: !root.state.available
     text: "Monitoring only. Install the separate Portal hardware helper to enable controls; see the README."

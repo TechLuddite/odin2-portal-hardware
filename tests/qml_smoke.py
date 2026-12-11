@@ -282,7 +282,7 @@ ShellRoot {
           root.stage++
         } else if (root.stage === 9) {
           root.check(root.find(monitor, "powerPresets").enabled, "helper enables power presets on overview")
-          root.check(root.find(monitor, "thermalWarning").visible, "hot CPU warning visible on overview")
+          root.check(root.find(monitor, "thermalWarning") === null, "no shifting thermal warning text on overview")
           root.find(monitor, "powerPresets").changed("saver")
           root.check(JSON.parse(service.requestPayload).op === "power", "power command")
           root.capture("controls-power", 10)

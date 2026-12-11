@@ -189,20 +189,6 @@ FocusScope {
       spacing: Theme.Style.space(10)
 
       Text {
-        objectName: "thermalWarning"
-        Layout.fillWidth: true
-        visible: (Model.temperature(root.readings) ?? 0) >= 85
-        text: "Hot: " + Model.format(Model.temperature(root.readings), "°C", 1) + ". Fan "
-          + Model.format(root.readings?.fan?.duty_percent, "%", 0) + " · "
-          + Model.format(root.readings?.fan?.rpm, " RPM", 0) + ". Consider reducing load or lowering power level."
-        textFormat: Text.PlainText
-        wrapMode: Text.Wrap
-        color: Theme.Color.urgent
-        font.family: Theme.Style.font.family
-        font.pixelSize: Theme.Style.font.caption
-      }
-
-      Text {
         Layout.fillWidth: true
         visible: !root.ctrl.available
         text: "Monitoring only. Install the Portal hardware helper to enable power, fan, and ring controls."
