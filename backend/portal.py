@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import math
+import os
 from pathlib import Path
 import re
 
@@ -252,6 +253,47 @@ class Portal:
                 cores[parts[0][3:]] = pair
         return {"total": total, "cores": cores}
 
+    def _fastrpc_clients(self) -> list[str]:
+        if self.proc_root is None:
+            return []
+        names: set[str] = set()
+        try:
+            entries = list(os.scandir(self.proc_root))
+        except OSError:
+            return []
+        for entry in entries:
+            if not entry.name.isdigit():
+                continue
+            proc_dir = Path(entry.path)
+            try:
+                with os.scandir(proc_dir / "fd") as fds:
+                    hit = False
+                    for fd in fds:
+                        try:
+                            target = os.readlink(fd.path)
+                        except OSError:
+                            continue
+                        if target == "/dev/fastrpc-cdsp" or target.endswith("/fastrpc-cdsp"):
+                            hit = True
+                            break
+            except OSError:
+                continue
+            if not hit:
+                continue
+            name = None
+            raw_cmd = self.text(proc_dir / "cmdline")
+            if raw_cmd:
+                arg0 = raw_cmd.split("\0", 1)[0].strip()
+                if arg0:
+                    name = Path(arg0).name
+            if not name:
+                name = self.text(proc_dir / "comm")
+            if name:
+                names.add(name[:48])
+                if len(names) >= 8:
+                    break
+        return sorted(names)
+
     def npu(self, thermals: dict) -> dict:
         cdsp_state = None
         for path in sorted(self.root.joinpath("class/remoteproc").glob("remoteproc*")):
@@ -260,12 +302,15 @@ class Portal:
                 break
         fastrpc = bool(self.dev_root is not None and (self.dev_root / "fastrpc-cdsp").exists())
         dma_heap = bool(self.dev_root is not None and (self.dev_root / "dma_heap/system").exists())
+        clients = self._fastrpc_clients() if fastrpc else []
         return {
             "present": cdsp_state is not None or fastrpc,
             "cdsp_state": cdsp_state,
             "fastrpc_ready": fastrpc,
             "dma_heap_ready": dma_heap,
             "temp_c": thermals.get("npu_c"),
+            "clients": clients,
+            "active_clients": len(clients),
         }
 
     def network(self) -> dict:

@@ -145,6 +145,10 @@ class PortalTests(unittest.TestCase):
             "cpu7 50 5 25 400 20 0 0 0 0 0\n"
             "intr 12345\n"
         )
+        (proc / "1026" / "fd").mkdir(parents=True, exist_ok=True)
+        (proc / "1026" / "fd" / "7").symlink_to("/dev/fastrpc-cdsp")
+        (proc / "1026" / "cmdline").write_bytes(b"/home/user/.local/lib/voxtype-hexagon/voxtype-gguf-worker\0--secret-arg\0")
+        (proc / "1026" / "comm").write_text("voxtype-gguf-wo\n")
         self.set("block/zram0/disksize", str(8 * 1024 * 1024 * 1024))
         self.set("block/zram0/mm_stat", "104857600 26214400 31457280 0 0 0 0")
         self.set("class/remoteproc/remoteproc1/name", "cdsp")
@@ -161,6 +165,7 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(snap["npu"], {
             "present": True, "cdsp_state": "running",
             "fastrpc_ready": True, "dma_heap_ready": True, "temp_c": 41.2,
+            "clients": ["voxtype-gguf-worker"], "active_clients": 1,
         })
         self.assertEqual(snap["memory"]["ram_total_mib"], 16000.0)
         self.assertEqual(snap["memory"]["ram_used_mib"], 6000.0)

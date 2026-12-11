@@ -126,6 +126,7 @@ PanelWindow {
   // Full telemetry card with live sparklines for gaming & local AI benchmarks
   Ui.BorderSurface {
     id: fullCard
+    objectName: "hudFullCard"
     visible: root.isFull
     implicitWidth: Theme.Style.space(340)
     implicitHeight: fullCol.implicitHeight + Theme.Style.space(18)
@@ -171,8 +172,11 @@ PanelWindow {
         spacing: Theme.Style.space(8)
         ColumnLayout {
           Layout.fillWidth: true
+          Layout.minimumWidth: 0
           spacing: 1
           Text {
+            Layout.fillWidth: true
+            elide: Text.ElideRight
             text: "CPU " + Model.format(root.snap?.thermals?.cpu_c, "°C", 1)
               + (root.metrics.cpuPct !== null ? " · " + Model.format(root.metrics.cpuPct, "%", 0) : "")
             textFormat: Text.PlainText
@@ -182,10 +186,10 @@ PanelWindow {
             font.bold: true
           }
           Text {
+            Layout.fillWidth: true
+            elide: Text.ElideRight
             text: Model.clusterClockLine(root.snap)
             textFormat: Text.PlainText
-            elide: Text.ElideRight
-            Layout.fillWidth: true
             color: root.fg
             opacity: 0.72
             font.family: Theme.Style.font.family
@@ -193,8 +197,12 @@ PanelWindow {
           }
         }
         Sparkline {
-          implicitWidth: Theme.Style.space(78)
-          implicitHeight: Theme.Style.space(22)
+          objectName: "hudCpuGraph"
+          Layout.preferredWidth: Theme.Style.space(78)
+          Layout.minimumWidth: Theme.Style.space(78)
+          Layout.maximumWidth: Theme.Style.space(78)
+          Layout.preferredHeight: Theme.Style.space(22)
+          Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
           values: root.hist.cpuC || []
           minValue: 30
           maxValue: 95
@@ -208,8 +216,11 @@ PanelWindow {
         spacing: Theme.Style.space(8)
         ColumnLayout {
           Layout.fillWidth: true
+          Layout.minimumWidth: 0
           spacing: 1
           Text {
+            Layout.fillWidth: true
+            elide: Text.ElideRight
             text: "GPU " + Model.format(root.snap?.thermals?.gpu_c, "°C", 1)
               + (root.snap?.gpus?.length ? " · " + Model.format(root.snap.gpus[0].current_mhz, " MHz", 0) : "")
             textFormat: Text.PlainText
@@ -219,6 +230,8 @@ PanelWindow {
             font.bold: true
           }
           Text {
+            Layout.fillWidth: true
+            elide: Text.ElideRight
             text: root.snap?.gpus?.length
               ? "Adreno 740 · max " + Model.format(root.snap.gpus[0].maximum_mhz, " MHz", 0) : "—"
             textFormat: Text.PlainText
@@ -229,12 +242,63 @@ PanelWindow {
           }
         }
         Sparkline {
-          implicitWidth: Theme.Style.space(78)
-          implicitHeight: Theme.Style.space(22)
+          objectName: "hudGpuGraph"
+          Layout.preferredWidth: Theme.Style.space(78)
+          Layout.minimumWidth: Theme.Style.space(78)
+          Layout.maximumWidth: Theme.Style.space(78)
+          Layout.preferredHeight: Theme.Style.space(22)
+          Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
           values: root.hist.gpuMhz || []
           minValue: 0
           maxValue: root.snap?.gpus?.length && root.snap.gpus[0].maximum_mhz > 0 ? root.snap.gpus[0].maximum_mhz : 680
           lineColor: Theme.Color.accent
+        }
+      }
+
+      // NPU row + sparkline
+      RowLayout {
+        visible: root.npu.present === true
+        Layout.fillWidth: true
+        spacing: Theme.Style.space(8)
+        ColumnLayout {
+          Layout.fillWidth: true
+          Layout.minimumWidth: 0
+          spacing: 1
+          Text {
+            objectName: "hudNpuHeadline"
+            Layout.fillWidth: true
+            elide: Text.ElideRight
+            text: "NPU " + Model.format(root.npu.temp_c, "°C", 1)
+              + " · " + Model.npuStatusLabel(root.npu)
+            textFormat: Text.PlainText
+            color: (root.npu.temp_c ?? 0) >= 85 ? Theme.Color.urgent : root.fg
+            font.family: Theme.Style.font.family
+            font.pixelSize: Theme.Style.font.caption
+            font.bold: true
+          }
+          Text {
+            objectName: "hudNpuDetail"
+            Layout.fillWidth: true
+            elide: Text.ElideRight
+            text: Model.npuDetailLine(root.npu)
+            textFormat: Text.PlainText
+            color: root.fg
+            opacity: 0.72
+            font.family: Theme.Style.font.family
+            font.pixelSize: Math.max(10, Theme.Style.font.caption - 1)
+          }
+        }
+        Sparkline {
+          objectName: "hudNpuGraph"
+          Layout.preferredWidth: Theme.Style.space(78)
+          Layout.minimumWidth: Theme.Style.space(78)
+          Layout.maximumWidth: Theme.Style.space(78)
+          Layout.preferredHeight: Theme.Style.space(22)
+          Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+          values: root.hist.npuC || []
+          minValue: 30
+          maxValue: 95
+          lineColor: (root.npu.temp_c ?? 0) >= 85 ? Theme.Color.urgent : Theme.Color.accent
         }
       }
 
@@ -244,8 +308,11 @@ PanelWindow {
         spacing: Theme.Style.space(8)
         ColumnLayout {
           Layout.fillWidth: true
+          Layout.minimumWidth: 0
           spacing: 1
           Text {
+            Layout.fillWidth: true
+            elide: Text.ElideRight
             text: "FAN " + Model.format(root.snap?.fan?.rpm, " RPM", 0)
               + " (" + Model.format(root.snap?.fan?.duty_percent, "%", 0) + ")"
             textFormat: Text.PlainText
@@ -255,6 +322,8 @@ PanelWindow {
             font.bold: true
           }
           Text {
+            Layout.fillWidth: true
+            elide: Text.ElideRight
             text: "BAT " + Model.format(root.snap?.battery?.capacity_percent, "%", 0)
               + " · " + Model.format(root.batPower, " W", 1)
               + " · " + Model.format(root.snap?.battery?.temperature_c, "°C", 1)
@@ -266,8 +335,12 @@ PanelWindow {
           }
         }
         Sparkline {
-          implicitWidth: Theme.Style.space(78)
-          implicitHeight: Theme.Style.space(22)
+          objectName: "hudBatGraph"
+          Layout.preferredWidth: Theme.Style.space(78)
+          Layout.minimumWidth: Theme.Style.space(78)
+          Layout.maximumWidth: Theme.Style.space(78)
+          Layout.preferredHeight: Theme.Style.space(22)
+          Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
           values: root.hist.batW || []
           minValue: 0
           lineColor: Theme.Color.accent
@@ -315,22 +388,20 @@ PanelWindow {
         }
       }
 
-      // NPU, AI inference & Network footer
+      // Network footer
       RowLayout {
+        visible: root.net.present === true
         Layout.fillWidth: true
         spacing: Theme.Style.space(8)
         Text {
-          visible: root.npu.present === true
-          text: "NPU " + (root.npu.cdsp_state === "running" ? "OK" : (root.npu.cdsp_state || "—"))
-            + (typeof root.npu.temp_c === "number" ? " " + Model.format(root.npu.temp_c, "°", 0) : "")
+          text: "NET " + (root.net.interface || "—")
           textFormat: Text.PlainText
           color: root.fg
-          opacity: 0.85
+          opacity: 0.78
           font.family: Theme.Style.font.family
           font.pixelSize: Math.max(10, Theme.Style.font.caption - 1)
         }
         Text {
-          visible: root.net.present === true
           Layout.fillWidth: true
           horizontalAlignment: Text.AlignRight
           text: "↓" + Model.rate(root.metrics.rxBps) + " ↑" + Model.rate(root.metrics.txBps)

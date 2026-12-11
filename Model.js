@@ -11,7 +11,7 @@ function governor(value) {
 }
 
 function temperature(snapshot) {
-  var values = [snapshot?.thermals?.cpu_c, snapshot?.thermals?.gpu_c]
+  var values = [snapshot?.thermals?.cpu_c, snapshot?.thermals?.gpu_c, snapshot?.thermals?.npu_c]
     .filter(function(v) { return typeof v === "number" && isFinite(v) })
   return values.length ? Math.max.apply(Math, values) : null
 }
@@ -131,6 +131,41 @@ function shortModelName(name) {
   var slash = text.lastIndexOf("/")
   if (slash >= 0) text = text.slice(slash + 1)
   return text.length > 26 ? text.slice(0, 25) + "…" : text
+}
+
+function npuStatusLabel(npu) {
+  if (!npu || !npu.present) return "Off"
+  var count = typeof npu.active_clients === "number" ? npu.active_clients : (Array.isArray(npu.clients) ? npu.clients.length : 0)
+  if (count > 1) return count + " active"
+  if (count === 1) return "Active"
+  if (npu.cdsp_state === "running" && npu.fastrpc_ready) return "Ready"
+  if (npu.cdsp_state === "running") return "Running"
+  return npu.cdsp_state || "Off"
+}
+
+function npuDetailLine(npu) {
+  if (!npu || !npu.present) return "—"
+  var clients = Array.isArray(npu.clients) ? npu.clients : []
+  if (clients.length > 0) {
+    var first = shortModelName(clients[0])
+    return "Hexagon v73 · " + first + (clients.length > 1 ? " +" + (clients.length - 1) : "")
+  }
+  if (npu.fastrpc_ready && npu.dma_heap_ready) return "Hexagon v73 · FastRPC + DMA-heap"
+  if (npu.fastrpc_ready) return "Hexagon v73 · FastRPC ready"
+  return "Hexagon v73 · CDSP " + (npu.cdsp_state || "offline")
+}
+
+function ringSummary(rings, prefix) {
+  var first = rings?.[prefix + "1"]
+  if (!first) return "—"
+  for (var i = 2; i <= 4; i++) {
+    var next = rings[prefix + i]
+    if (!next || JSON.stringify(next) !== JSON.stringify(first)) return "Mixed groups"
+  }
+  if (first.brightness === 0) return "Off"
+  var c = first.channels
+  var hex = [c.red, c.green, c.blue].map(function(value) { return value.toString(16).padStart(2, "0") }).join("")
+  return "#" + hex + " · " + Math.round(first.brightness / 255 * 100) + "%"
 }
 
 function inferenceSummary(snapshot) {

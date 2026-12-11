@@ -27,9 +27,7 @@ Ui.BorderSurface {
 
   ColumnLayout {
     id: content
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.top: parent.top
+    anchors.fill: parent
     anchors.margins: Theme.Style.space(8)
     spacing: Theme.Style.space(4)
 
@@ -91,6 +89,11 @@ Ui.BorderSurface {
       lineColor: root.tone
       minValue: root.minHistory
       maxValue: root.maxHistory
+    }
+
+    Item {
+      Layout.fillHeight: true
+      implicitHeight: 0
     }
 
     Text {
