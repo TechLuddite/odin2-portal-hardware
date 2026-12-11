@@ -17,6 +17,8 @@ FloatingWindow {
   readonly property var net: snap?.network ?? ({})
   readonly property var inf: Model.inferenceSummary(snap)
   readonly property var batPower: Model.batteryPower(snap?.battery)
+  readonly property var presetRows: Model.presetTable(snap?.power_presets, snap?.storage)
+  readonly property var presetColumns: Model.presetColumns(snap?.power_presets, snap?.storage)
   readonly property color fg: Theme.Color.popups.text
 
   title: "Odin2 Portal Hardware"
@@ -34,10 +36,14 @@ FloatingWindow {
     if (!visible && service && service.windowOpen) service.setWindowOpen(false)
   }
 
-  ColumnLayout {
+  Rectangle {
+    objectName: "cockpitBody"
     anchors.fill: parent
-    anchors.margins: Theme.Style.space(14)
-    spacing: Theme.Style.space(10)
+    color: Theme.Color.popups.background
+    ColumnLayout {
+      anchors.fill: parent
+      anchors.margins: Theme.Style.space(14)
+      spacing: Theme.Style.space(10)
 
     // Top cockpit toolbar (single row on wide screens, wraps cleanly on half-screen tiles)
     ColumnLayout {
@@ -67,6 +73,7 @@ FloatingWindow {
               + " · Live 1s telemetry · "
               + (root.ctrl.power_mode ? "Power " + root.ctrl.power_mode : "Read-only")
               + (root.ctrl.fan_mode ? " · Fan " + root.ctrl.fan_mode : "")
+              + (root.npu.present ? " · NPU " + Model.npuStatusLabel(root.npu) : "")
               + (root.inf.active ? " · AI " + root.inf.label : "")
             textFormat: Text.PlainText
             elide: Text.ElideRight
@@ -222,7 +229,9 @@ FloatingWindow {
             rowSpacing: Theme.Style.space(10)
 
             MeterTile {
+              objectName: "cockpitCpuTile"
               Layout.fillWidth: true
+              Layout.fillHeight: true
               Layout.preferredWidth: 1
               Layout.minimumWidth: 0
               title: "CPU THERMAL & LOAD"
@@ -240,7 +249,9 @@ FloatingWindow {
             }
 
             MeterTile {
+              objectName: "cockpitGpuTile"
               Layout.fillWidth: true
+              Layout.fillHeight: true
               Layout.preferredWidth: 1
               Layout.minimumWidth: 0
               title: "GPU THERMAL & CLOCK"
@@ -259,7 +270,9 @@ FloatingWindow {
             }
 
             MeterTile {
+              objectName: "cockpitFanTile"
               Layout.fillWidth: true
+              Layout.fillHeight: true
               Layout.preferredWidth: 1
               Layout.minimumWidth: 0
               title: "COOLING FAN"
@@ -274,7 +287,9 @@ FloatingWindow {
             }
 
             MeterTile {
+              objectName: "cockpitBatTile"
               Layout.fillWidth: true
+              Layout.fillHeight: true
               Layout.preferredWidth: 1
               Layout.minimumWidth: 0
               title: "BATTERY & POWER DRAW"
@@ -353,6 +368,49 @@ FloatingWindow {
                 }
               }
               Repeater {
+                model: root.snap?.gpus ?? []
+                RowLayout {
+                  required property var modelData
+                  Layout.fillWidth: true
+                  spacing: Theme.Style.space(8)
+                  Text {
+                    Layout.preferredWidth: Theme.Style.space(root.narrowWidth ? 76 : 96)
+                    elide: Text.ElideRight
+                    text: "GPU (A740)"
+                    textFormat: Text.PlainText
+                    color: root.fg
+                    font.family: Theme.Style.font.family
+                    font.pixelSize: Theme.Style.font.caption
+                    font.bold: true
+                  }
+                  Rectangle {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: Theme.Style.space(36)
+                    height: 6
+                    radius: 3
+                    color: Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.14)
+                    Rectangle {
+                      width: parent.width * Math.max(0, Math.min(1,
+                        (parent.parent.modelData.maximum_mhz || 1) > 0
+                          ? (parent.parent.modelData.current_mhz || 0) / parent.parent.modelData.maximum_mhz : 0))
+                      height: parent.height
+                      radius: 3
+                      color: Theme.Color.accent
+                    }
+                  }
+                  Text {
+                    Layout.preferredWidth: Theme.Style.space(root.narrowWidth ? 132 : 176)
+                    elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignRight
+                    text: Model.format(parent.modelData.current_mhz, " MHz", 0) + " / " + Model.format(parent.modelData.maximum_mhz, " MHz", 0)
+                    textFormat: Text.PlainText
+                    color: root.fg
+                    font.family: Theme.Style.font.family
+                    font.pixelSize: Theme.Style.font.caption
+                  }
+                }
+              }
+              Repeater {
                 model: root.snap?.storage ?? []
                 RowLayout {
                   required property var modelData
@@ -398,7 +456,7 @@ FloatingWindow {
             }
           }
 
-          // Memory/zram, Hexagon NPU/AI, and Network row
+          // Memory/zram, Hexagon NPU/AI, and Network row (uniform height with live sparklines)
           GridLayout {
             id: summaryGrid
             Layout.fillWidth: true
@@ -407,7 +465,9 @@ FloatingWindow {
             rowSpacing: Theme.Style.space(8)
 
             MeterTile {
+              objectName: "cockpitMemTile"
               Layout.fillWidth: true
+              Layout.fillHeight: true
               Layout.preferredWidth: 1
               Layout.minimumWidth: 0
               title: "MEMORY & ZRAM"
@@ -415,34 +475,102 @@ FloatingWindow {
               badge: typeof root.mem.zram_ratio === "number" ? root.mem.zram_ratio.toFixed(1) + "x" : ""
               ratio: typeof root.mem.ram_total_mib === "number" && root.mem.ram_total_mib > 0
                 ? (root.mem.ram_used_mib || 0) / root.mem.ram_total_mib : -1
+              history: root.hist.ramPct || []
+              minHistory: 0
+              maxHistory: 100
               foreground: root.fg
-              detail: "Total " + Model.gib(root.mem.ram_total_mib, 1)
+              detail: "of " + Model.gib(root.mem.ram_total_mib, 1)
                 + " · CMA " + Model.mib(root.mem.cma_free_mib)
             }
 
             MeterTile {
+              objectName: "cockpitNpuTile"
               Layout.fillWidth: true
+              Layout.fillHeight: true
               Layout.preferredWidth: 1
               Layout.minimumWidth: 0
               title: "HEXAGON NPU · AI"
               value: root.inf.active ? root.inf.label
-                : ("CDSP " + (root.npu.cdsp_state === "running" ? "Running" : (root.npu.cdsp_state || "—")))
-              badge: typeof root.npu.temp_c === "number" ? Model.format(root.npu.temp_c, "°C", 1) : ""
+                : Model.format(root.npu.temp_c, "°C", 1)
+              badge: root.inf.active
+                ? (typeof root.npu.temp_c === "number" ? Model.format(root.npu.temp_c, "°C", 1) : "")
+                : Model.npuStatusLabel(root.npu)
+              history: root.hist.npuC || []
+              minHistory: 30
+              maxHistory: 95
               foreground: root.fg
-              detail: root.inf.active ? root.inf.detail
-                : ("FastRPC " + (root.npu.fastrpc_ready ? "OK" : "Off") + " · " + root.inf.label)
+              alert: (root.npu.temp_c ?? 0) >= 85
+              detail: root.inf.active ? root.inf.detail : Model.npuDetailLine(root.npu)
             }
 
             MeterTile {
+              objectName: "cockpitNetTile"
               Layout.fillWidth: true
+              Layout.fillHeight: true
               Layout.preferredWidth: 1
               Layout.minimumWidth: 0
               Layout.columnSpan: summaryGrid.columns === 2 ? 2 : 1
               title: "NETWORK"
               value: root.net.present ? ("↓ " + Model.rate(root.metrics.rxBps)) : "Offline"
               badge: root.net.interface || ""
+              history: root.hist.rxKbs || []
+              minHistory: 0
               foreground: root.fg
               detail: root.net.present ? ("↑ " + Model.rate(root.metrics.txBps) + " · " + (root.net.state || "—")) : "No active link"
+            }
+          }
+
+          // Power preset ceilings reference
+          Ui.BorderSurface {
+            visible: root.presetRows.length > 0
+            Layout.fillWidth: true
+            implicitHeight: presetCol.implicitHeight + Theme.Style.space(16)
+            radius: Theme.Style.cornerRadius
+            color: Qt.tint(Theme.Color.popups.background, Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.03))
+            borderSpec: Theme.Border.surfaceSpec("popups", "border", Theme.Color.popups.border, Theme.Style.normalBorderWidth)
+            ColumnLayout {
+              id: presetCol
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.top: parent.top
+              anchors.margins: Theme.Style.space(8)
+              spacing: Theme.Style.space(6)
+              Ui.PanelSectionHeader { text: "POWER PRESET CEILINGS · CPU GHz · GPU & UFS MHz"; foreground: root.fg }
+              GridLayout {
+                Layout.fillWidth: true
+                columns: root.presetColumns.length
+                columnSpacing: Theme.Style.space(8)
+                rowSpacing: Theme.Style.space(4)
+                Repeater {
+                  model: root.presetColumns
+                  Text {
+                    required property string modelData
+                    Layout.fillWidth: true
+                    text: modelData
+                    textFormat: Text.PlainText
+                    color: root.fg
+                    opacity: 0.7
+                    font.family: Theme.Style.font.family
+                    font.pixelSize: Theme.Style.font.caption
+                  }
+                }
+                Repeater {
+                  model: root.presetRows.reduce(function(cells, row) {
+                    return cells.concat([{text: row.label, active: row.mode === root.ctrl.power_mode}].concat(
+                      row.cells.map(function(cell) { return {text: cell, active: row.mode === root.ctrl.power_mode} })))
+                  }, [])
+                  Text {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    text: modelData.text
+                    textFormat: Text.PlainText
+                    color: modelData.active ? Theme.Color.accent : root.fg
+                    font.bold: modelData.active
+                    font.family: Theme.Style.font.family
+                    font.pixelSize: Theme.Style.font.caption
+                  }
+                }
+              }
             }
           }
 
@@ -484,5 +612,6 @@ FloatingWindow {
         }
       }
     }
+  }
   }
 }

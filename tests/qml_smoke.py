@@ -42,6 +42,15 @@ def main():
         (root / "Commons").symlink_to(args.shell_dir.resolve() / "Commons", target_is_directory=True)
         shutil.copytree(args.shell_dir / "Ui", root / "Ui")
         if not args.wayland_socket:
+            hud_src = (root / "OverlayHud.qml").read_text()
+            hud_src = hud_src.replace("import Quickshell.Wayland\n", "")
+            hud_src = hud_src.replace("PanelWindow {", "Item {", 1)
+            for prefix in ("  color: \"transparent\"\n", "  WlrLayershell.", "  exclusionMode:", "  exclusiveZone:", "  mask:"):
+                hud_src = "\n".join(line for line in hud_src.splitlines() if not line.startswith(prefix.rstrip("\n"))) + "\n"
+            import re as _re
+            hud_src = _re.sub(r"  anchors \{[^}]*\}\n", "", hud_src)
+            hud_src = _re.sub(r"  margins \{[^}]*\}\n", "", hud_src)
+            (root / "OverlayHudPreview.qml").write_text(hud_src)
             (root / "Ui/KeyboardPanel.qml").write_text('''import QtQuick
 Item {
   property var anchorItem: null
@@ -105,6 +114,25 @@ ShellRoot {
     })
     else { if (after) after(); root.stage = nextStage }
   }
+  QtObject {
+    id: hudService
+    property var snapshot: null
+    property var metrics: ({cpuPct: 24, clusterPct: {}, rxBps: 128000, txBps: 32000})
+    property var history: ({cpuC: [48, 52, 56, 58.2], gpuMhz: [220, 401, 680, 680], npuC: [43.2, 45.1, 46.7, 48.1],
+      fanRpm: [2200, 2400, 2600, 2400], batW: [6.2, 8.1, 9.4, 9.9], ramPct: [38, 40, 42, 41], rxKbs: [12, 48, 96, 125]})
+    property var controls: ({available: true, owned: true, power_mode: "performance", fan_mode: "auto", fan_percent: 40, rings: {}})
+    property var lighting: ({theme_color: "blue", sides: {left: {mode: "theme", red: 0, green: 0, blue: 255, brightness: 128}, right: {mode: "theme", red: 0, green: 0, blue: 255, brightness: 128}}})
+    property string overlayMode: "off"
+    property string overlayCorner: "top-left"
+    property bool windowOpen: false
+    property bool controlling: false
+    property string controlError: ""
+    function setOverlayMode(m) { overlayMode = m }
+    function setOverlayCorner(c) { overlayCorner = c }
+    function setWindowOpen(o) { windowOpen = !!o }
+    function control(req) {}
+  }
+  DashboardWindow { id: cockpitPreview; service: hudService }
   Service { id: service; startupManaged: false; readerCommand: __COMMAND__; controlCommand: __CONTROL__ }
   QtObject {
     id: bar
@@ -147,6 +175,7 @@ ShellRoot {
       }
     }
     BarWidget { id: widget; bar: bar; width: 30; height: 30 }
+    __HUD_PREVIEW__
   }
   Timer {
     interval: 100; running: true; repeat: true
@@ -207,27 +236,24 @@ ShellRoot {
           Theme.Color.foreground = root.savedForeground
           Theme.Color.shellValues = root.savedShellValues
           var controlled = JSON.parse(JSON.stringify(root.good))
-          controlled.controls = {available: true, owned: false, rings: {}}
+          controlled.controls = {available: true, owned: false, fan_mode: "manual", fan_percent: 40, rings: {}}
           service.accept(JSON.stringify(controlled))
           monitor.width = 460
-          monitor.currentTab = "controls"
+          monitor.currentTab = "overview"
+          monitor.lightsOpen = false
           root.stage++
         } else if (root.stage === 9) {
-          root.check(root.find(monitor, "powerPresets").enabled, "helper enables power presets")
-          var table = root.find(monitor, "presetTable")
-          root.check(table.columns === root.find(monitor, "hardwareControls").presetColumns.length, "table has a column per CPU cluster plus level and GPU")
-          root.check(root.find(monitor, "hardwareControls").presetRows.length === 3, "table has one row per level")
-          root.check(root.find(monitor, "liveGovernors").text.indexOf("UFS: Performance · 300 MHz") !== -1, "trial governor visible separately")
-          root.check(root.find(monitor, "thermalWarning").visible, "hot CPU warning visible")
+          root.check(root.find(monitor, "powerPresets").enabled, "helper enables power presets on overview")
+          root.check(root.find(monitor, "thermalWarning").visible, "hot CPU warning visible on overview")
           root.find(monitor, "powerPresets").changed("saver")
           root.check(JSON.parse(service.requestPayload).op === "power", "power command")
-          root.capture("controls-power", 10, function() { root.find(monitor, "hardwareControls").section = "fan" })
+          root.capture("controls-power", 10)
         } else if (root.stage === 10) {
           if (service.controlling) return
           root.enableControls()
           root.find(monitor, "fanModes").changed("manual")
           root.check(JSON.parse(service.requestPayload).percent === 40, "fan command percent")
-          root.capture("controls-fan", 11, function() { root.find(monitor, "hardwareControls").section = "lights" })
+          root.capture("controls-fan", 11, function() { monitor.lightsOpen = true })
         } else if (root.stage === 11) {
           if (service.controlling) return
           root.enableControls()
@@ -261,12 +287,21 @@ ShellRoot {
           if (service.controlling) return
           root.enableControls()
           root.check(root.find(monitor, "ringColors").width <= monitor.width, "narrow color buttons fit")
+          root.capture("controls-narrow", 123, function() { monitor.width = 460; monitor.lightsOpen = false; monitor.currentTab = "clocks" })
+        } else if (root.stage === 123) {
+          if (service.controlling) return
+          root.enableControls()
+          var table = root.find(monitor, "presetTable")
+          root.check(table.columns === monitor.presetColumns.length, "details preset table has expected columns")
+          root.check(monitor.presetRows.length === 3, "details preset table has one row per level")
           root.find(monitor, "restoreHardware").clicked()
-          root.check(JSON.parse(service.requestPayload).op === "restore", "restore command")
-          root.capture("controls-narrow", 13)
+          root.check(JSON.parse(service.requestPayload).op === "restore", "restore command in details")
+          root.capture("details-presets", 13)
         } else if (root.stage === 13) {
-          root.check(widget.panel.navigate({op: "section", value: "fan"}).ok, "semantic navigation")
-          root.check(widget.panel.form.currentTab === "controls", "navigation selects controls")
+          if (service.controlling || service.busy) return
+          root.enableControls()
+          root.check(widget.panel.navigate({op: "section", value: "lights"}).ok, "semantic navigation to lights")
+          root.check(widget.panel.form.currentTab === "overview" && widget.panel.form.lightsOpen === true, "lights navigation opens inline drawer")
           root.check(widget.panel.navigate({op: "eval", value: "Qt.quit()"}).error, "no evaluation operation")
           root.check(widget.panel.navigate({op: "section", value: "fan", command: "true"}).error, "unknown field rejected")
           root.check(widget.panel.navigate({op: "scroll", value: -999}).ok, "bounded scroll action")
@@ -274,10 +309,13 @@ ShellRoot {
           root.check(widget.panel.navigate({op: "open"}).ok, "bridge opens its own popup")
           root.stage++
         } else if (root.stage === 14) {
+          if (service.busy) return
+          root.enableControls()
           root.check(widget.panel.inspect().scene.nodes.length > 10, "real QML scene inspection")
           root.check(widget.panel.inspect().scene.nodes.length <= 256, "bounded QML scene")
-          root.check(widget.panel.inspect().scene.nodes.some(function(node) { return node.name === "fanSlider" }), "fan slider in live scene")
-          root.check(!widget.panel.inspect().scene.nodes.some(function(node) { return node.name === "ringColors" }), "hidden section excluded")
+          root.check(widget.panel.inspect().scene.nodes.some(function(node) { return node.name === "ringColors" }), "inline lights drawer in live scene")
+          root.check(widget.panel.navigate({op: "section", value: "power"}).ok, "power section collapses lights drawer")
+          root.check(!widget.panel.inspect().scene.nodes.some(function(node) { return node.name === "ringColors" }), "collapsed drawer excluded")
           root.check(widget.panel.navigate({op: "close"}).ok, "bridge closes its own popup")
           service.setWindowOpen(true)
           root.stage++
@@ -285,7 +323,60 @@ ShellRoot {
           root.check(service.windowOpen === true, "full window cockpit opens")
           service.setWindowOpen(false)
           root.check(service.windowOpen === false, "full window cockpit closes")
-          root.stage++
+          var withNpu = JSON.parse(JSON.stringify(root.good))
+          withNpu.thermals.cpu_c = 58.2
+          withNpu.thermals.gpu_c = 45.1
+          withNpu.thermals.npu_c = 48.1
+          withNpu.npu = {present: true, cdsp_state: "running", fastrpc_ready: true, dma_heap_ready: true,
+            temp_c: 48.1, clients: ["voxtype-gguf-worker"], active_clients: 1}
+          withNpu.network = {present: true, interface: "wlp1s0", state: "up", rx_bytes: 102400, tx_bytes: 20480}
+          withNpu.memory = {ram_total_mib: 15462, ram_used_mib: 6144, zram_ratio: 3.2, cma_free_mib: 96}
+          hudService.snapshot = withNpu
+          hudService.overlayMode = "full"
+          root.stage = 16
+        } else if (root.stage === 16) {
+          var hudContent = __HUD_ROOT__
+          var npuHead = root.find(hudContent, "hudNpuHeadline")
+          var npuDet = root.find(hudContent, "hudNpuDetail")
+          var gCpu = root.find(hudContent, "hudCpuGraph")
+          var gGpu = root.find(hudContent, "hudGpuGraph")
+          var gNpu = root.find(hudContent, "hudNpuGraph")
+          var gBat = root.find(hudContent, "hudBatGraph")
+          root.check(npuHead && npuHead.visible && npuHead.text.indexOf("48.1°C · Active") !== -1, "HUD NPU headline")
+          root.check(npuDet && npuDet.visible && npuDet.text === "Hexagon v73 · voxtype-gguf-worker", "HUD NPU detail")
+          root.check(gCpu && gGpu && gNpu && gBat, "HUD sparklines exist")
+          var cpuRight = gCpu.mapToItem(hudContent, gCpu.width, 0).x
+          var gpuRight = gGpu.mapToItem(hudContent, gGpu.width, 0).x
+          var npuRight = gNpu.mapToItem(hudContent, gNpu.width, 0).x
+          var batRight = gBat.mapToItem(hudContent, gBat.width, 0).x
+          root.check(Math.abs(gpuRight - cpuRight) < 0.5, "GPU graph aligns right with CPU graph: " + gpuRight + " vs " + cpuRight)
+          root.check(Math.abs(npuRight - cpuRight) < 0.5, "NPU graph aligns right with CPU graph: " + npuRight + " vs " + cpuRight)
+          root.check(Math.abs(batRight - cpuRight) < 0.5, "BAT graph aligns right with CPU graph: " + batRight + " vs " + cpuRight)
+          var fullSurface = root.find(hudContent, "hudFullCard")
+          root.stage = -1
+          if (__ARTIFACTS__ !== "" && fullSurface) fullSurface.grabToImage(function(result) {
+            if (!result.saveToFile(__ARTIFACTS__ + "/hud-full.png")) Qt.exit(1)
+            hudService.overlayMode = "off"
+            hudService.windowOpen = true
+            root.stage = 17
+          })
+          else { hudService.overlayMode = "off"; hudService.windowOpen = true; root.stage = 17 }
+        } else if (root.stage === 17) {
+          var cRoot = cockpitPreview.contentItem
+          var cMem = root.find(cRoot, "cockpitMemTile")
+          var cNpu = root.find(cRoot, "cockpitNpuTile")
+          var cNet = root.find(cRoot, "cockpitNetTile")
+          root.check(cMem && cNpu && cNet, "cockpit summary tiles exist")
+          root.check(Math.abs(cMem.height - cNpu.height) < 1.0 && Math.abs(cMem.height - cNet.height) < 1.0,
+            "cockpit summary tiles equal height: " + cMem.height + " vs " + cNpu.height + " vs " + cNet.height)
+          var cBody = root.find(cRoot, "cockpitBody")
+          root.stage = -1
+          if (__ARTIFACTS__ !== "" && cBody) cBody.grabToImage(function(result) {
+            if (!result.saveToFile(__ARTIFACTS__ + "/cockpit-wide.png")) Qt.exit(1)
+            hudService.windowOpen = false
+            root.stage = 18
+          })
+          else { hudService.windowOpen = false; root.stage = 18 }
         } else {
           console.log("PORTAL HARDWARE QML PASS")
           Qt.quit()
@@ -294,7 +385,7 @@ ShellRoot {
     }
   }
 }
-'''.replace("__COMMAND__", json.dumps(command)).replace("__CONTROL__", json.dumps(["/usr/bin/python3", "-I", "-B", str(fake_control)])).replace("__ARTIFACTS__", json.dumps(str(args.artifacts) if args.artifacts else ""))
+'''.replace("__COMMAND__", json.dumps(command)).replace("__CONTROL__", json.dumps(["/usr/bin/python3", "-I", "-B", str(fake_control)])).replace("__ARTIFACTS__", json.dumps(str(args.artifacts) if args.artifacts else "")).replace("__HUD_PREVIEW__", "OverlayHudPreview { id: hudPreview; x: 24; y: 24; service: hudService }" if not args.wayland_socket else "OverlayHud { id: hudPreview; service: hudService }").replace("__HUD_ROOT__", "hudPreview" if not args.wayland_socket else "hudPreview.contentItem")
         (root / "shell.qml").write_text(qml)
         env = {**os.environ, "HOME": str(root / "home"), "XDG_RUNTIME_DIR": str(root / "runtime"),
                "XDG_CONFIG_HOME": str(root / "config"), "XDG_STATE_HOME": str(root / "state"),

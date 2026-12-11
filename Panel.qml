@@ -20,7 +20,7 @@ Ui.Panel {
   }
   function inspect() {
     return {schema_version: 1, panel: "hardware", open: root.opened,
-      tab: monitor.currentTab, section: monitor.controlsView.section,
+      tab: monitor.currentTab, lights_open: monitor.lightsOpen,
       window: {width: popup.width, height: popup.height},
       scroll: {y: viewport.contentY, height: viewport.height, content_height: viewport.contentHeight},
       scene: Scene.inspect(viewport)}
@@ -33,12 +33,14 @@ Ui.Panel {
     if (request.op === "open") root.hostWidget ? root.hostWidget.open() : root.open()
     else if (request.op === "close") root.close()
     else if (request.op === "tab") {
-      if (["overview", "controls", "clocks", "sensors"].indexOf(request.value) < 0) return {error: "Unknown tab"}
-      monitor.currentTab = request.value
+      if (request.value === "details") monitor.currentTab = "clocks"
+      else if (request.value === "controls") monitor.currentTab = "overview"
+      else if (["overview", "clocks", "sensors"].indexOf(request.value) >= 0) monitor.currentTab = request.value
+      else return {error: "Unknown tab"}
     } else if (request.op === "section") {
       if (["power", "fan", "lights"].indexOf(request.value) < 0) return {error: "Unknown control section"}
-      monitor.currentTab = "controls"
-      monitor.controlsView.section = request.value
+      monitor.currentTab = "overview"
+      monitor.lightsOpen = (request.value === "lights")
     } else {
       if (typeof request.value !== "number" || !isFinite(request.value)) return {error: "Expected a finite scroll position"}
       viewport.contentY = Math.max(0, Math.min(request.value, Math.max(0, viewport.contentHeight - viewport.height)))
